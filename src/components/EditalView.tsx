@@ -646,7 +646,7 @@ export function EditalView({ edital }: { edital: Edital, key?: string | number }
                            <span onDoubleClick={() => handleEdit(area.id, area.area)} className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] cursor-text">{area.area}</span>
                          )}
                          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button onClick={() => setAiModal({isOpen: true, editalId: edital.id, areaId: area.id})} className="p-1 text-slate-400 hover:text-amber-500" title="Gerar Matéria com IA"><Sparkles className="w-3 h-3" /></button>
+                            <button onClick={() => setAiModal({isOpen: true, editalId: edital.id, areaId: area.id})} className="p-1 text-slate-400 hover:text-amber-500" title="Verticalizar Matéria (Local)"><Sparkles className="w-3 h-3" /></button>
                             <button onClick={() => addItem(edital.id, area.id)} className="p-1 text-slate-400 hover:text-blue-800" title="Add Matéria"><Plus className="w-3 h-3" /></button>
                             <button onClick={() => safeConfirm("Excluir área?") && deleteItem(edital.id, area.id, '', '', 'area')} className="p-1 text-slate-400 hover:text-rose-400" title="Delete Área"><Trash2 className="w-3 h-3" /></button>
                          </div>
@@ -1436,8 +1436,8 @@ export function EditalView({ edital }: { edital: Edital, key?: string | number }
                 <Sparkles className="w-5 h-5 text-white" />
               </div>
               <div className="flex-1">
-                <h3 className="font-display font-semibold text-slate-800 text-lg">Gerar Matéria com IA</h3>
-                <p className="text-xs text-slate-500 font-medium mt-0.5">Cole o texto do edital contendo a matéria, tópicos e subtópicos.</p>
+                <h3 className="font-display font-semibold text-slate-800 text-lg">Verticalizar Matéria</h3>
+                <p className="text-xs text-slate-500 font-medium mt-0.5">Cole o texto do edital contendo a matéria, tópicos e subtópicos (processamento local instantâneo, sem chave de API).</p>
               </div>
               <button 
                  onClick={() => {
@@ -1496,7 +1496,7 @@ export function EditalView({ edital }: { edital: Edital, key?: string | number }
                         setAiError("Não foi possível extrair matérias deste texto.");
                       }
                     } catch (err: any) {
-                      setAiError(err?.message || "Erro ao conectar com a IA.");
+                      setAiError(err?.message || "Erro ao verticalizar o texto informado.");
                     } finally {
                       setAiLoading(false);
                     }
@@ -1504,7 +1504,7 @@ export function EditalView({ edital }: { edital: Edital, key?: string | number }
                   disabled={!aiText.trim() || aiLoading}
                   className="px-6 py-2.5 bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white rounded-xl text-xs font-bold uppercase tracking-widest shadow-lg shadow-amber-500/20 transition-all disabled:opacity-50 flex items-center gap-2"
                >
-                  {aiLoading ? <><Loader2 className="w-3.5 h-3.5 animate-spin"/> Gerando...</> : 'Gerar Matéria'}
+                  {aiLoading ? <><Loader2 className="w-3.5 h-3.5 animate-spin"/> Processando...</> : 'Verticalizar Matéria'}
                </button>
             </div>
           </div>
