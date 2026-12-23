@@ -72,9 +72,14 @@ export function ParseEdital({ onSuccess }: { onSuccess: () => void }) {
     <div className="flex-1 flex flex-col h-full bg-slate-50 text-slate-800 selection:bg-blue-900/30">
       <header className="h-20 px-8 flex items-center justify-between shrink-0 border-b border-slate-200 bg-slate-50/50 backdrop-blur-xl sticky top-0 z-30">
         <div className="flex flex-col">
-          <h2 className="text-xl font-display font-bold text-slate-900 tracking-tight">
-            Verticalização de Edital
-          </h2>
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-xl font-display font-bold text-slate-900 tracking-tight">
+              Verticalização de Edital
+            </h2>
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              Versão 1.1
+            </span>
+          </div>
           <p className="text-[10px] text-blue-800 font-bold uppercase tracking-[0.2em] mt-1">
             Algoritmo Local · Instantâneo e Sem Chave de API
           </p>
