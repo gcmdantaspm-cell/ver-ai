@@ -1427,17 +1427,17 @@ export function EditalView({ edital }: { edital: Edital, key?: string | number }
         </div>
       )}
 
-      {/* AI Generate Modal */}
+      {/* Verticalizar Matéria Modal */}
       {aiModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-slate-50 w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200 border border-slate-200/60 flex flex-col max-h-[85dvh] mx-4">
-            <div className="flex items-center gap-4 py-5 px-6 sm:px-8 border-b border-slate-200 bg-white">
-              <div className="w-10 h-10 bg-amber-500 rounded-2xl flex items-center justify-center shrink-0 shadow-inner">
-                <Sparkles className="w-5 h-5 text-white" />
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="bg-slate-50 w-full max-w-2xl rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200 border border-slate-200/60 flex flex-col max-h-[90dvh] sm:max-h-[85dvh]">
+            <div className="flex items-start sm:items-center gap-3 sm:gap-4 py-4 px-4 sm:py-5 sm:px-8 border-b border-slate-200 bg-white">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 bg-amber-500 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 shadow-inner">
+                <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
               </div>
-              <div className="flex-1">
-                <h3 className="font-display font-semibold text-slate-800 text-lg">Verticalizar Matéria</h3>
-                <p className="text-xs text-slate-500 font-medium mt-0.5">Cole o texto do edital contendo a matéria, tópicos e subtópicos (processamento local instantâneo, sem chave de API).</p>
+              <div className="flex-1 min-w-0">
+                <h3 className="font-display font-semibold text-slate-800 text-base sm:text-lg leading-tight">Verticalizar Matéria</h3>
+                <p className="text-[11px] sm:text-xs text-slate-500 font-medium mt-0.5 leading-snug">Cole o texto do edital contendo a matéria, tópicos e subtópicos (processamento local instantâneo, sem chave de API).</p>
               </div>
               <button 
                  onClick={() => {
@@ -1446,27 +1446,27 @@ export function EditalView({ edital }: { edital: Edital, key?: string | number }
                    setAiText("");
                    setAiError("");
                  }} 
-                 className="p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800 rounded-xl transition-all"
+                 className="p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800 rounded-xl transition-all shrink-0"
                  disabled={aiLoading}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-6 sm:p-8 flex-1 overflow-y-auto">
+            <div className="p-4 sm:p-8 flex-1 overflow-y-auto">
               <textarea 
                  value={aiText}
                  onChange={e => setAiText(e.target.value)}
-                 className="w-full h-48 sm:h-64 p-4 text-sm bg-white border border-slate-200 rounded-2xl focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none resize-none custom-scrollbar"
+                 className="w-full h-44 sm:h-64 p-3.5 sm:p-4 text-base sm:text-sm bg-white border border-slate-200 rounded-xl sm:rounded-2xl focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none resize-none custom-scrollbar"
                  placeholder="Ex: LÍNGUA PORTUGUESA: 1 Compreensão e interpretação de textos..."
                  disabled={aiLoading}
               ></textarea>
               {aiError && (
-                <div className="mt-4 text-xs font-medium text-rose-500 bg-rose-50 p-3 rounded-xl border border-rose-100">
+                <div className="mt-3 sm:mt-4 text-xs font-medium text-rose-500 bg-rose-50 p-3 rounded-xl border border-rose-100">
                   {aiError}
                 </div>
               )}
             </div>
-            <div className="p-6 border-t border-slate-200 flex justify-end gap-3 bg-white shrink-0">
+            <div className="p-4 sm:p-6 border-t border-slate-200 flex flex-col-reverse sm:flex-row justify-end gap-2.5 sm:gap-3 bg-white shrink-0">
                <button 
                  onClick={() => {
                    if(aiLoading) return;
@@ -1475,7 +1475,7 @@ export function EditalView({ edital }: { edital: Edital, key?: string | number }
                    setAiError("");
                  }} 
                  disabled={aiLoading}
-                 className="px-6 py-2.5 text-xs font-bold text-slate-500 hover:text-slate-800 uppercase tracking-widest transition-colors disabled:opacity-50"
+                 className="w-full sm:w-auto px-6 py-3 sm:py-2.5 text-xs font-bold text-slate-500 hover:text-slate-800 uppercase tracking-widest transition-colors disabled:opacity-50 rounded-xl hover:bg-slate-100"
                >
                  Cancelar
                </button>
@@ -1502,7 +1502,7 @@ export function EditalView({ edital }: { edital: Edital, key?: string | number }
                     }
                   }}
                   disabled={!aiText.trim() || aiLoading}
-                  className="px-6 py-2.5 bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white rounded-xl text-xs font-bold uppercase tracking-widest shadow-lg shadow-amber-500/20 transition-all disabled:opacity-50 flex items-center gap-2"
+                  className="w-full sm:w-auto px-6 py-3 sm:py-2.5 bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white rounded-xl text-xs font-bold uppercase tracking-widest shadow-lg shadow-amber-500/20 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
                >
                   {aiLoading ? <><Loader2 className="w-3.5 h-3.5 animate-spin"/> Processando...</> : 'Verticalizar Matéria'}
                </button>

@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Trash2,
 } from "lucide-react";
 import { v4 as uuidv4 } from "uuid";
 
@@ -69,41 +70,41 @@ export function ParseEdital({ onSuccess }: { onSuccess: () => void }) {
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-slate-50 text-slate-800 selection:bg-blue-900/30">
-      <header className="h-20 px-8 flex items-center justify-between shrink-0 border-b border-slate-200 bg-slate-50/50 backdrop-blur-xl sticky top-0 z-30">
-        <div className="flex flex-col">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-xl font-display font-bold text-slate-900 tracking-tight">
+    <div className="flex-1 flex flex-col h-full min-w-0 bg-slate-50 text-slate-800 selection:bg-blue-900/30">
+      <header className="px-4 sm:px-8 py-3.5 sm:py-0 sm:h-20 flex items-center justify-between shrink-0 border-b border-slate-200 bg-slate-50/90 backdrop-blur-xl sticky top-0 z-20">
+        <div className="flex flex-col min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg sm:text-xl font-display font-bold text-slate-900 tracking-tight leading-tight">
               Verticalização de Edital
             </h2>
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
               Versão 1.1
             </span>
           </div>
-          <p className="text-[10px] text-blue-800 font-bold uppercase tracking-[0.2em] mt-1">
+          <p className="text-[9px] sm:text-[10px] text-blue-800 font-bold uppercase tracking-[0.12em] sm:tracking-[0.2em] mt-1 leading-snug">
             Algoritmo Local · Instantâneo e Sem Chave de API
           </p>
         </div>
       </header>
 
-      <div className="flex-1 px-8 pb-32 pt-10 overflow-y-auto custom-scrollbar">
-        <div className="max-w-4xl mx-auto">
+      <div className="flex-1 px-3 sm:px-8 pb-28 sm:pb-32 pt-4 sm:pt-10 overflow-y-auto overflow-x-hidden custom-scrollbar">
+        <div className="max-w-4xl mx-auto w-full">
           {error && (
-            <div className="bg-rose-500/5 border border-rose-500/20 text-rose-600 px-6 py-4 rounded-2xl text-xs font-bold uppercase tracking-wide flex items-center gap-3 mb-8 animate-in slide-in-from-top-2">
-              <AlertCircle className="w-5 h-5 flex-shrink-0" />
-              {error}
+            <div className="bg-rose-500/5 border border-rose-500/20 text-rose-600 px-4 sm:px-6 py-3.5 sm:py-4 rounded-xl sm:rounded-2xl text-xs font-bold tracking-wide flex items-start sm:items-center gap-2.5 sm:gap-3 mb-5 sm:mb-8 animate-in slide-in-from-top-2">
+              <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5 flex-shrink-0 mt-0.5 sm:mt-0" />
+              <span className="leading-snug">{error}</span>
             </div>
           )}
 
-          <div className="bg-white border border-slate-200 rounded-[2.5rem] shadow-2xl overflow-hidden">
-            <div className="p-10 space-y-8">
+          <div className="bg-white border border-slate-200 rounded-2xl sm:rounded-[2.5rem] shadow-lg sm:shadow-2xl overflow-hidden">
+            <div className="p-4 sm:p-10 space-y-5 sm:space-y-8">
               <div>
-                <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] mb-4 ml-1">
+                <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-[0.16em] sm:tracking-[0.2em] mb-2.5 sm:mb-4 ml-0.5 sm:ml-1">
                   Título do Plano de Estudo
                 </label>
                 <input
                   type="text"
-                  className="w-full px-6 py-4 bg-white shadow-sm border border-slate-300 rounded-2xl focus:bg-slate-100 focus:outline-none focus:ring-4 focus:ring-blue-900/10 focus:border-blue-900/40 transition-all text-sm font-bold text-slate-900 placeholder:text-slate-400"
+                  className="w-full px-4 py-3 sm:px-6 sm:py-4 bg-white shadow-sm border border-slate-300 rounded-xl sm:rounded-2xl focus:bg-slate-50 sm:focus:bg-slate-100 focus:outline-none focus:ring-4 focus:ring-blue-900/10 focus:border-blue-900/40 transition-all text-base sm:text-sm font-bold text-slate-900 placeholder:text-slate-400"
                   placeholder="Ex: Polícia Federal - Agente 2026"
                   value={title}
                   onChange={(e) => {
@@ -114,19 +115,34 @@ export function ParseEdital({ onSuccess }: { onSuccess: () => void }) {
               </div>
 
               <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-4 ml-1">
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em]">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 sm:mb-4 ml-0.5 sm:ml-1">
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-[0.16em] sm:tracking-[0.2em]">
                     Conteúdo Programático Bruto
                   </label>
-                  <span className="text-[9px] font-bold text-emerald-700 uppercase tracking-widest bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 flex items-center gap-1.5">
-                    <Zap className="w-3 h-3" />
-                    100% Offline · Sem Limite de API
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {text.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setText("");
+                          setError(null);
+                        }}
+                        className="text-[10px] font-bold text-slate-500 hover:text-rose-600 uppercase tracking-wider px-2 py-1 rounded-lg hover:bg-rose-50 transition-colors flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Limpar
+                      </button>
+                    )}
+                    <span className="text-[9px] font-bold text-emerald-700 uppercase tracking-wider sm:tracking-widest bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 flex items-center gap-1">
+                      <Zap className="w-3 h-3 shrink-0" />
+                      <span>100% Offline</span>
+                    </span>
+                  </div>
                 </div>
                 <textarea
-                  className="w-full h-[380px] px-6 py-5 bg-white shadow-sm border border-slate-300 rounded-2xl focus:bg-slate-100 focus:outline-none focus:ring-4 focus:ring-blue-900/10 focus:border-blue-900/40 transition-all resize-none font-mono text-[13px] leading-relaxed text-slate-800 placeholder:text-slate-400 custom-scrollbar"
+                  className="w-full h-[220px] sm:h-[360px] px-3.5 py-3.5 sm:px-6 sm:py-5 bg-white shadow-sm border border-slate-300 rounded-xl sm:rounded-2xl focus:bg-slate-50 sm:focus:bg-slate-100 focus:outline-none focus:ring-4 focus:ring-blue-900/10 focus:border-blue-900/40 transition-all resize-y font-mono text-base sm:text-[13px] leading-relaxed text-slate-800 placeholder:text-slate-400 custom-scrollbar"
                   placeholder={
-                    "Cole o conteúdo programático diretamente do PDF do edital (Cebraspe, FGV, FCC, Vunesp, etc.)...\n\nExemplo:\nCONHECIMENTOS BÁSICOS\nLÍNGUA PORTUGUESA: 1 Compreensão e interpretação de textos. 2 Ortografia oficial. 2.1 Acentuação gráfica.\nDIREITO ADMINISTRATIVO: 1 Estado, governo e administração pública. 1.1 Conceitos."
+                    "Cole o conteúdo programático diretamente do PDF do edital (Cebraspe, FGV, FCC, Vunesp, etc.)...\n\nExemplo:\nCONHECIMENTOS BÁSICOS\nLÍNGUA PORTUGUESA: 1 Compreensão e interpretação de textos. 2 Ortografia oficial. 2.1 Acentuação gráfica."
                   }
                   value={text}
                   onChange={(e) => {
@@ -136,25 +152,25 @@ export function ParseEdital({ onSuccess }: { onSuccess: () => void }) {
                 />
 
                 {/* Algorithm Options */}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-4 px-1">
-                  <div className="flex flex-wrap items-center gap-5">
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none text-xs font-medium text-slate-600 hover:text-slate-900">
+                <div className="mt-3.5 sm:mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-0.5 sm:px-1">
+                  <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-5">
+                    <label className="inline-flex items-center gap-2.5 cursor-pointer select-none text-xs font-medium text-slate-600 hover:text-slate-900 py-0.5">
                       <input
                         type="checkbox"
                         checked={splitBySemicolon}
                         onChange={(e) => setSplitBySemicolon(e.target.checked)}
-                        className="rounded border-slate-300 text-blue-900 focus:ring-blue-900/20"
+                        className="w-4 h-4 rounded border-slate-300 text-blue-900 focus:ring-blue-900/20 shrink-0"
                       />
-                      Separar itens por ponto e vírgula (;)
+                      <span>Separar itens por ponto e vírgula (;)</span>
                     </label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none text-xs font-medium text-slate-600 hover:text-slate-900">
+                    <label className="inline-flex items-center gap-2.5 cursor-pointer select-none text-xs font-medium text-slate-600 hover:text-slate-900 py-0.5">
                       <input
                         type="checkbox"
                         checked={splitSentencesWhenUnnumbered}
                         onChange={(e) => setSplitSentencesWhenUnnumbered(e.target.checked)}
-                        className="rounded border-slate-300 text-blue-900 focus:ring-blue-900/20"
+                        className="w-4 h-4 rounded border-slate-300 text-blue-900 focus:ring-blue-900/20 shrink-0"
                       />
-                      Quebrar frases sem numeração (.)
+                      <span>Quebrar frases sem numeração (.)</span>
                     </label>
                   </div>
 
@@ -162,15 +178,15 @@ export function ParseEdital({ onSuccess }: { onSuccess: () => void }) {
                     <button
                       type="button"
                       onClick={() => setShowPreview((v) => !v)}
-                      className="text-[11px] font-bold text-blue-800 hover:text-blue-900 uppercase tracking-wider flex items-center gap-1.5"
+                      className="self-start sm:self-auto text-[11px] font-bold text-blue-800 hover:text-blue-900 uppercase tracking-wider flex items-center gap-1.5 py-1.5 px-2.5 -ml-2.5 sm:ml-0 rounded-lg hover:bg-blue-50 transition-colors"
                     >
                       {showPreview ? (
                         <>
-                          <EyeOff className="w-3.5 h-3.5" /> Ocultar Prévia
+                          <EyeOff className="w-3.5 h-3.5 shrink-0" /> Ocultar Prévia
                         </>
                       ) : (
                         <>
-                          <Eye className="w-3.5 h-3.5" /> Ver Prévia ({stats.totalItens} itens)
+                          <Eye className="w-3.5 h-3.5 shrink-0" /> Ver Prévia ({stats.totalItens} itens)
                         </>
                       )}
                     </button>
@@ -180,34 +196,34 @@ export function ParseEdital({ onSuccess }: { onSuccess: () => void }) {
 
               {/* Live Preview */}
               {previewAreas.length > 0 && showPreview && (
-                <div className="border border-slate-200 rounded-2xl bg-slate-50/70 overflow-hidden">
-                  <div className="px-5 py-3.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="border border-slate-200 rounded-xl sm:rounded-2xl bg-slate-50/70 overflow-hidden">
+                  <div className="px-3.5 py-3 sm:px-5 sm:py-3.5 bg-white border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
                     <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider">
-                        Pré-visualização da Estrutura Detectada
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span className="text-[10px] sm:text-[11px] font-bold text-slate-800 uppercase tracking-wider">
+                        Pré-visualização da Estrutura
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-wider">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
-                        <Layers className="w-3 h-3" /> {stats.areas}{" "}
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[10px] font-bold uppercase tracking-wider">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-slate-100 text-slate-700">
+                        <Layers className="w-3 h-3 shrink-0" /> {stats.areas}{" "}
                         {stats.areas === 1 ? "Área" : "Áreas"}
                       </span>
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-800">
-                        <BookOpen className="w-3 h-3" /> {stats.materias}{" "}
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-blue-50 text-blue-800">
+                        <BookOpen className="w-3 h-3 shrink-0" /> {stats.materias}{" "}
                         {stats.materias === 1 ? "Matéria" : "Matérias"}
                       </span>
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800">
-                        <ListTree className="w-3 h-3" /> {stats.topicos} Tópicos ·{" "}
-                        {stats.subtopicos} Subtópicos
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-indigo-50 text-indigo-800">
+                        <ListTree className="w-3 h-3 shrink-0" /> {stats.topicos} tóp. ·{" "}
+                        {stats.subtopicos} sub.
                       </span>
                     </div>
                   </div>
 
-                  <div className="max-h-[340px] overflow-y-auto p-5 space-y-4 custom-scrollbar">
+                  <div className="max-h-[280px] sm:max-h-[340px] overflow-y-auto p-3 sm:p-5 space-y-3 sm:space-y-4 custom-scrollbar">
                     {previewAreas.map((area, aIdx) => (
-                      <div key={area.id} className="space-y-2.5">
-                        <div className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-blue-900 bg-blue-900/5 border border-blue-900/10 px-3 py-1.5 rounded-lg inline-block">
+                      <div key={area.id} className="space-y-2">
+                        <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] sm:tracking-[0.18em] text-blue-900 bg-blue-900/5 border border-blue-900/10 px-2.5 py-1 rounded-lg inline-block max-w-full break-words">
                           {area.area}
                         </div>
 
@@ -228,37 +244,37 @@ export function ParseEdital({ onSuccess }: { onSuccess: () => void }) {
                                 <button
                                   type="button"
                                   onClick={() => toggleMateriaPreview(key)}
-                                  className="w-full px-4 py-2.5 flex items-center justify-between text-left hover:bg-slate-50 transition-colors"
+                                  className="w-full px-3 sm:px-4 py-2.5 flex items-start sm:items-center justify-between gap-2 text-left hover:bg-slate-50 transition-colors"
                                 >
-                                  <div className="flex items-center gap-2 min-w-0">
+                                  <div className="flex items-start sm:items-center gap-2 min-w-0">
                                     {isExpanded ? (
-                                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0 mt-0.5 sm:mt-0" />
                                     ) : (
-                                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 mt-0.5 sm:mt-0" />
                                     )}
-                                    <span className="text-xs font-bold text-slate-900 truncate">
+                                    <span className="text-xs font-bold text-slate-900 break-words leading-snug">
                                       {materia.nome}
                                     </span>
                                   </div>
-                                  <span className="text-[10px] font-semibold text-slate-500 shrink-0 ml-3">
+                                  <span className="text-[10px] font-semibold text-slate-500 shrink-0 whitespace-nowrap bg-slate-100 px-2 py-0.5 rounded-md">
                                     {materia.topicos.length} tóp.
                                     {subCount > 0 ? ` · ${subCount} sub.` : ""}
                                   </span>
                                 </button>
 
                                 {isExpanded && (
-                                  <div className="px-4 pb-3 pt-1 border-t border-slate-100 space-y-1.5">
+                                  <div className="px-3 sm:px-4 pb-3 pt-1.5 border-t border-slate-100 space-y-2">
                                     {materia.topicos.map((topico) => (
                                       <div key={topico.id} className="text-xs">
-                                        <div className="font-medium text-slate-800 leading-snug">
+                                        <div className="font-medium text-slate-800 leading-snug break-words">
                                           {topico.titulo}
                                         </div>
                                         {topico.subtopicos.length > 0 && (
-                                          <ul className="mt-1 ml-4 pl-3 border-l-2 border-slate-200 space-y-1">
+                                          <ul className="mt-1 ml-2.5 sm:ml-4 pl-2.5 sm:pl-3 border-l-2 border-slate-200 space-y-1">
                                             {topico.subtopicos.map((sub) => (
                                               <li
                                                 key={sub.id}
-                                                className="text-[11px] text-slate-600 leading-snug"
+                                                className="text-[11px] text-slate-600 leading-snug break-words"
                                               >
                                                 {sub.titulo}
                                               </li>
@@ -280,32 +296,30 @@ export function ParseEdital({ onSuccess }: { onSuccess: () => void }) {
               )}
             </div>
 
-            <div className="bg-white shadow-sm p-8 px-10 flex flex-col sm:flex-row items-center justify-between gap-6 border-t border-slate-200">
-              <div className="flex items-center gap-4 text-slate-500">
-                <Zap className="w-5 h-5 text-blue-800 shrink-0" />
-                <p className="text-[10px] font-bold uppercase tracking-widest leading-tight">
-                  Verticalização algorítmica instantânea,
-                  <br />
-                  sem depender de chave de API externa.
+            <div className="bg-slate-50/60 sm:bg-white shadow-sm p-4 sm:p-8 sm:px-10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 sm:gap-6 border-t border-slate-200">
+              <div className="flex items-center gap-3 sm:gap-4 text-slate-500">
+                <Zap className="w-4 h-4 sm:w-5 sm:h-5 text-blue-800 shrink-0" />
+                <p className="text-[10px] font-bold uppercase tracking-wider sm:tracking-widest leading-snug">
+                  Verticalização algorítmica instantânea, sem depender de chave de API externa.
                 </p>
               </div>
               <button
                 onClick={handleParse}
                 disabled={!title.trim() || !text.trim()}
-                className="w-full sm:w-auto bg-blue-900 text-white text-xs font-bold px-10 py-4 rounded-2xl uppercase tracking-[0.2em] hover:bg-blue-800 transition-all disabled:opacity-50 flex items-center justify-center gap-3 shadow-lg shadow-blue-900/20 active:scale-95"
+                className="w-full sm:w-auto bg-blue-900 text-white text-xs font-bold px-6 sm:px-10 py-3.5 sm:py-4 rounded-xl sm:rounded-2xl uppercase tracking-[0.16em] sm:tracking-[0.2em] hover:bg-blue-800 transition-all disabled:opacity-50 flex items-center justify-center gap-3 shadow-lg shadow-blue-900/20 active:scale-[0.98] shrink-0"
               >
                 <span>Verticalizar Agora</span>
               </button>
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-[2.5rem] shadow-2xl overflow-hidden mt-10">
-            <div className="p-10 flex flex-col md:flex-row items-center justify-between gap-6">
+          <div className="bg-white border border-slate-200 rounded-2xl sm:rounded-[2.5rem] shadow-lg sm:shadow-2xl overflow-hidden mt-5 sm:mt-10">
+            <div className="p-5 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 sm:gap-6">
               <div className="flex-1">
-                <h3 className="text-sm font-bold text-slate-900 mb-2">
+                <h3 className="text-sm font-bold text-slate-900 mb-1.5 sm:mb-2">
                   Já possui um Código de Importação?
                 </h3>
-                <p className="text-xs text-slate-500 font-medium">
+                <p className="text-xs text-slate-500 font-medium leading-relaxed">
                   Insira o código compartilhado por outro usuário (Ex: EDT-xxxx) para importar o
                   Edital e/ou Ciclos de Estudo imediatamente.
                 </p>
@@ -331,10 +345,10 @@ export function ParseEdital({ onSuccess }: { onSuccess: () => void }) {
                     window.location.href = url;
                   }
                 }}
-                className="bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-xs font-bold px-8 py-3 rounded-xl uppercase tracking-widest transition-all shadow-sm flex items-center justify-center gap-2 w-full md:w-auto"
+                className="bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-xs font-bold px-6 sm:px-8 py-3.5 sm:py-3 rounded-xl uppercase tracking-widest transition-all shadow-sm flex items-center justify-center gap-2 w-full md:w-auto shrink-0"
               >
-                <PlusCircle className="w-4 h-4" />
-                Importar via Código
+                <PlusCircle className="w-4 h-4 shrink-0" />
+                <span>Importar via Código</span>
               </button>
             </div>
           </div>
