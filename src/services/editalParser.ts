@@ -2,9 +2,9 @@ import { v4 as uuidv4 } from "uuid";
 import { AreaConhecimento, Materia, Topico, Subtopico } from "../types";
 
 export interface EditalParseOptions {
-  /** Split unnumbered topics or colon-prefixed lists separated by semicolons `;` (default: true) */
+  /** Split unnumbered topics or colon-prefixed lists separated by semicolons `;` and commas `,` (default: true) */
   splitBySemicolon?: boolean;
-  /** Split unnumbered long prose paragraphs by sentences `. ` when no numbering/semicolons exist (default: true) */
+  /** Split multi-sentence topics / unnumbered prose paragraphs by sentences `. ` (default: true) */
   splitSentencesWhenUnnumbered?: boolean;
   /** Default Area name when none is explicitly detected in the text */
   defaultAreaName?: string;
@@ -24,17 +24,30 @@ export interface EditalParseStats {
 // KNOWLEDGE DICTIONARIES FOR BRAZILIAN PUBLIC EXAMS (CONCURSOS PÚBLICOS)
 // ============================================================================
 
+const AREA_ORDER_PREFIX =
+  "(?:(?:(?:\\(\\s*P\\d+\\s*\\)|P[1-6]|\\d{1,2}(?:\\.\\d{1,2}){0,3}|[IVXLCDM]{1,5})\\s*[-–—.:)]?\\s+){0,2})";
+
+const AREA_CORE_TYPES =
+  "(?:B[ÁA]SICOS|GERAIS|ESPEC[ÍI]FICOS|COMPLEMENTARES|ESPECIALIZADOS|TRANSVERSAIS|COMUNS|FUNDAMENTAIS|T[ÉE]CNICOS|INICIAIS|DIVERSIFICADOS)";
+
 const AREA_PATTERNS: RegExp[] = [
-  /^(?:(?:[IVXLCDM]+|\d+|P\d+)\s*[-–—.:)]\s*)?CONHECIMENTOS\s+(?:B[ÁA]SICOS|GERAIS|ESPEC[ÍI]FICOS|COMPLEMENTARES|ESPECIALIZADOS|TRANSVERSAIS|COMUNS|FUNDAMENTAIS|T[ÉE]CNICOS|INICIAIS|DIVERSIFICADOS|ATUAIS)\b/i,
-  /^(?:(?:[IVXLCDM]+|\d+)\s*[-–—.:)]\s*)?DISCIPLINAS\s+(?:B[ÁA]SICAS|GERAIS|ESPEC[ÍI]FICAS|COMUNS|COMPLEMENTARES)\b/i,
-  /^(?:(?:[IVXLCDM]+|\d+)\s*[-–—.:)]\s*)?(?:BLOCO|EIXO(?:\s+TEM[ÁA]TICO)?|GRUPO|M[ÓO]DULO)\s+(?:[IVXLCDM]+|\d+|B[ÁA]SICO|GERAL|ESPEC[ÍI]FICO|[ÚU]NICO)\b/i,
-  /^(?:PROVA\s+(?:OBJETIVA|DISCURSIVA|PRELIMINAR|I|II|III|IV|1|2|3|4)|P[1-4]\s*[-–—:])\b/i,
+  new RegExp(`^${AREA_ORDER_PREFIX}CONHECIMENTOS\\s+${AREA_CORE_TYPES}\\b`, "i"),
+  new RegExp(`^${AREA_ORDER_PREFIX}DISCIPLINAS\\s+(?:B[ÁA]SICAS|GERAIS|ESPEC[ÍI]FICAS|COMUNS|COMPLEMENTARES)\\b`, "i"),
+  new RegExp(`^${AREA_ORDER_PREFIX}(?:BLOCO|GRUPO|M[ÓO]DULO)\\s+(?:[IVXLCDM]+|\\d+|B[ÁA]SICO|GERAL|ESPEC[ÍI]FICO|[ÚU]NICO)\\b`, "i"),
+  /^(?:PROVA\s+(?:OBJETIVA|DISCURSIVA|PRELIMINAR|I|II|III|IV|1|2|3|4)|(?:\(\s*P[1-4]\s*\)|P[1-4])\s*[-–—:])\b/i,
   /^(?:[ÁA]REA(?:\s+DE\s+CONHECIMENTO)?)\s*[:–—-]\s*.+/i,
   /^PARTE\s+(?:[IVXLCDM]+|\d+)\s*[-–—:]\s*(?:CONHECIMENTOS|DISCIPLINAS|PROVA)/i,
 ];
 
+const PREAMBLE_NOISE_PATTERNS: RegExp[] = [
+  /^(?:ANEXO\s+[IVXLCDM\d]+)(?:\s*[-–—:]\s*(?:CONTE[ÚU]DO(?:S)?\s+PROGRAM[ÁA]TICO(?:S)?|PROGRAMA(?:\s+DE\s+PROVAS)?))?$/i,
+  /^(?:\\d{1,2}(?:\\.\\d{1,2}){0,3}\\s*[-–—.)]?\\s*)?(?:CONTE[ÚU]DO(?:S)?\s+PROGRAM[ÁA]TICO(?:S)?|PROGRAMA\s+DE\s+PROVAS|OBJETOS\s+DE\s+AVALIA[ÇC][ÃA]O)\s*:?$/i,
+  /^(?:N[ÍI]VEL|ENSINO)\s+(?:SUPERIOR|M[ÉE]DIO|FUNDAMENTAL|T[ÉE]CNICO)(?:\s*[-–—\/]\s*.{1,40})?:?$/i,
+  /^(?:COMUM\s+A\s+TODOS\s+OS\s+CARGOS|PARA\s+TODOS\s+OS\s+CARGOS(?:\s+DE\s+N[ÍI]VEL\s+\S+)?)\s*:?$/i,
+];
+
 const NON_SUBJECT_PREFIXES =
-  /^(?:t[íi]tulo|cap[íi]tulo|se[çc][ãa]o|subse[çc][ãa]o|livro|art\.?|arts\.?|artigo|artigos|par[áa]grafo|inciso|al[íi]nea|lei\s+n|decreto\s+n|portaria\s+n|resolu[çc][ãa]o\s+n|instru[çc][ãa]o\s+normativa|emenda\s+constitucional|s[úu]mula|obs\.?|observa[çc][ãa]o|nota\s*:|anexo\s+[ivxlcdm\d]|conte[úu]do\s+program[áa]tico)\b/i;
+  /^(?:t[íi]tulo|cap[íi]tulo|se[çc][ãa]o|subse[çc][ãa]o|livro|art\.?|arts\.?|artigo|artigos|par[áa]grafo|inciso|al[íi]nea|lei\s+(?:n|federal|estadual|municipal|complementar|org[âa]nica)|decreto(?:-lei)?\s+n|portaria\s+n|resolu[çc][ãa]o\s+n|instru[çc][ãa]o\s+normativa|emenda\s+constitucional|medida\s+provis[óo]ria|s[úu]mula|obs\.?|observa[çc][ãa]o|observa[çc][õo]es|nota\s*:|notas\s*:|anexo\s+[ivxlcdm\d]|conte[úu]do\s+program[áa]tico|refer[êe]ncias|bibliografia)\b/i;
 
 const PDF_NOISE_PATTERNS: RegExp[] = [
   /^p[áa]gina\s+\d+(?:\s*(?:de|\/)\s*\d+)?$/i,
@@ -46,92 +59,163 @@ const PDF_NOISE_PATTERNS: RegExp[] = [
   /^documento\s+assinado\s+digitalmente/i,
 ];
 
-// Known Brazilian exam subject stems (matches full line or prefix before colon)
+// Core Brazilian exam discipline stems. Allows compound discipline names (e.g. "Direito Constitucional e Administrativo",
+// "Língua Portuguesa e Redação Oficial", "Matemática e Raciocínio Lógico") while avoiding topic-level phrases.
+const SINGLE_DISCIPLINE_PATTERN = [
+  "l[íi]ngua\\s+portuguesa(?:\\s+e\\s+interpreta[çc][ãa]o\\s+de\\s+textos?)?",
+  "portugu[êe]s(?:\\s+instrumental)?",
+  "interpreta[çc][ãa]o\\s+de\\s+textos?",
+  "gram[áa]tica",
+  "literatura(?:\\s+brasileira)?",
+  "l[íi]ngua\\s+inglesa",
+  "ingl[êe]s(?:\\s+instrumental|\\s+t[ée]cnico)?",
+  "l[íi]ngua\\s+espanhola",
+  "espanhol(?:\\s+instrumental)?",
+  "l[íi]ngua\\s+francesa",
+  "l[íi]ngua\\s+estrangeira(?:\\s*[-–—:/]\\s*\\S+(?:\\s+\\S+){0,3})?",
+  "libras",
+  "reda[çc][ãa]o(?:\\s+oficial|\\s+discursiva|\\s+t[ée]cnica)?",
+  "correspond[êe]ncia\\s+oficial",
+  "matem[áa]tica(?:\\s+financeira|\\s+b[áa]sica|\\s+aplicada|\\s+e\\s+estat[íi]stica)?",
+  "racioc[íi]nio\\s+l[óo]gico(?:[-\\s]+matem[áa]tico|\\s+quantitativo|\\s+anal[íi]tico|\\s+cr[íi]tico)?",
+  "l[óo]gica(?:\\s+matem[áa]tica|\\s+formal)?",
+  "estat[íi]stica(?:\\s+aplicada|\\s+b[áa]sica|\\s+e\\s+probabilidade)?",
+  "probabilidade\\s+e\\s+estat[íi]stica",
+  "inform[áa]tica(?:\\s+b[áa]sica|\\s+aplicada)?",
+  "microinform[áa]tica",
+  "tecnologia(?:s)?\\s+da\\s+informa[çc][ãa]o(?:\\s+e\\s+comunica[çc][ãa]o)?",
+  "seguran[çc]a\\s+da\\s+informa[çc][ãa]o",
+  "banco(?:s)?\\s+de\\s+dados",
+  "engenharia\\s+de\\s+(?:software|dados|requisitos)",
+  "redes\\s+de\\s+computadores",
+  "ci[êe]ncia\\s+de\\s+dados",
+  "intelig[êe]ncia\\s+artificial",
+  "governan[çc]a\\s+de\\s+ti",
+  "desenvolvimento\\s+de\\s+(?:sistemas|software)",
+  "arquitetura\\s+de\\s+(?:computadores|sistemas|software|dados)",
+  "sistemas\\s+operacionais",
+  "computa[çc][ãa]o\\s+em\\s+nuvem",
+  "direito\\s+(?:constitucional|administrativo|penal|processual\\s+penal|civil|processual\\s+civil|tribut[áa]rio|financeiro|do\\s+trabalho|processual\\s+do\\s+trabalho|previdenci[áa]rio|eleitoral|ambiental|empresarial|comercial|internacional(?:\\s+p[úu]blico|\\s+privado)?|militar|penal\\s+militar|processual\\s+penal\\s+militar|digital|urban[íi]stico|econ[ôo]mico|sanit[áa]rio|agr[áa]rio|notarial(?:\\s+e\\s+registral)?|registral|do\\s+consumidor|consumidor|da\\s+crian[çc]a\\s+e\\s+do\\s+adolescente|da\\s+seguridade\\s+social|mar[íi]timo|aeron[áa]utico|miner[áa]rio|p[úu]blico|privado)",
+  "direitos\\s+humanos(?:\\s+e\\s+cidadania)?",
+  "direitos\\s+das\\s+pessoas\\s+com\\s+defici[êe]ncia",
+  "acessibilidade",
+  "legisla[çc][ãa]o(?:\\s+[a-záàâãéêíóôõúç0-9ºª°/\\-]+){0,8}",
+  "normas\\s+(?:institucionais|espec[íi]ficas|aplic[áa]veis)(?:\\s+\\S+){0,5}",
+  "[ée]tica(?:\\s+no\\s+servi[çc]o\\s+p[úu]blico|\\s+na\\s+administra[çc][ãa]o\\s+p[úu]blica|\\s+profissional|\\s+e\\s+cidadania|\\s+e\\s+conduta|\\s+e\\s+integridade|\\s+p[úu]blica)?",
+  "integridade(?:\\s+p[úu]blica|\\s+e\\s+compliance)?",
+  "governan[çc]a(?:\\s+p[úu]blica|\\s+corporativa)?",
+  "atualidades(?:\\s+[a-záàâãéêíóôõúç0-9/\\-]+){0,6}",
+  "conhecimentos\\s+gerais(?:\\s+e\\s+atualidades)?",
+  "realidade\\s+(?:brasileira|hist[óo]rica|geogr[áa]fica|social|pol[íi]tica|econ[ôo]mica|cultural|[a-záàâãéêíóôõúç]+)(?:\\s+[a-záàâãéêíóôõúç]+){0,6}",
+  "hist[óo]ria(?:\\s+do\\s+brasil|\\s+geral|\\s+e\\s+geografia)?(?:\\s+(?:de|da|do)\\s+[a-záàâãéêíóôõúç]+(?:\\s+[a-záàâãéêíóôõúç]+){0,3})?",
+  "geografia(?:\\s+do\\s+brasil|\\s+geral)?(?:\\s+(?:de|da|do)\\s+[a-záàâãéêíóôõúç]+(?:\\s+[a-záàâãéêíóôõúç]+){0,3})?",
+  "geopol[íi]tica(?:\\s+brasileira)?",
+  "contabilidade(?:\\s+geral|\\s+p[úu]blica|\\s+avan[çc]ada|\\s+de\\s+custos|\\s+aplicada|\\s+societ[áa]ria|\\s+banc[áa]ria|\\s+tribut[áa]ria|\\s+comercial)?",
+  "auditoria(?:\\s+governamental|\\s+fiscal|\\s+cont[áa]bil|\\s+interna|\\s+independente|\\s+p[úu]blica|\\s+de\\s+ti)?",
+  "controladoria",
+  "economia(?:\\s+brasileira|\\s+e\\s+finan[çc]as|\\s+do\\s+setor\\s+p[úu]blico|\\s+pol[íi]tica|\\s+internacional)?",
+  "macroeconomia",
+  "microeconomia",
+  "finan[çc]as(?:\\s+p[úu]blicas|\\s+corporativas)?",
+  "administra[çc][ãa]o(?:\\s+p[úu]blica|\\s+geral|\\s+geral\\s+e\\s+p[úu]blica|\\s+financeira\\s+e\\s+or[çc]ament[áa]ria(?:\\s*[-–—(]\\s*afo\\)?)?|\\s+de\\s+recursos\\s+materiais(?:\\s+e\\s+patrimoniais)?|\\s+de\\s+materiais|\\s+de\\s+pessoas|\\s+de\\s+recursos\\s+humanos|\\s+estrat[ée]gica)?",
+  "afo(?:\\s*[-–—]\\s*administra[çc][ãa]o\\s+financeira\\s+e\\s+or[çc]ament[áa]ria)?",
+  "or[çc]amento\\s+p[úu]blico",
+  "gest[ãa]o\\s+(?:de\\s+pessoas|p[úu]blica|de\\s+projetos|de\\s+processos|da\\s+qualidade|de\\s+materiais|documental|patrimonial|estrat[ée]gica|escolar|ambiental|hospitalar|de\\s+riscos|de\\s+contratos)",
+  "arquivologia",
+  "biblioteconomia",
+  "atendimento(?:\\s+ao\\s+p[úu]blico|\\s+banc[áa]rio)?",
+  "comunica[çc][ãa]o(?:\\s+social|\\s+empresarial|\\s+organizacional|\\s+p[úu]blica)?",
+  "jornalismo",
+  "rela[çc][õo]es\\s+(?:p[úu]blicas|internacionais|humanas)",
+  "pol[íi]ticas\\s+p[úu]blicas",
+  "ci[êe]ncia\\s+pol[íi]tica",
+  "sociologia(?:\\s+geral|\\s+jur[íi]dica)?",
+  "filosofia",
+  "antropologia",
+  "f[íi]sica(?:\\s+aplicada|\\s+geral)?",
+  "qu[íi]mica(?:\\s+geral|\\s+org[âa]nica|\\s+inorg[âa]nica|\\s+anal[íi]tica)?",
+  "biologia(?:\\s+geral)?",
+  "criminologia",
+  "medicina\\s+legal",
+  "criminal[íi]stica",
+  "bal[íi]stica\\s+forense",
+  "papiloscopia",
+  "regimento\\s+interno(?:\\s+[a-záàâãéêíóôõúç0-9ºª°/\\-]+){0,7}",
+  "estatuto\\s+(?:dos?\\s+servidores|dos?\\s+funcion[áa]rios|da\\s+crian[çc]a|do\\s+idoso|da\\s+pessoa\\s+com\\s+defici[êe]ncia|da\\s+igualdade\\s+racial|da\\s+cidade|da\\s+oab|da\\s+guarda)(?:\\s+[a-záàâãéêíóôõúç0-9ºª°/\\-]+){0,5}",
+  "lei\\s+org[âa]nica(?:\\s+(?:do|da|de)\\s+[a-záàâãéêíóôõúç]+(?:\\s+[a-záàâãéêíóôõúç]+){0,4})?",
+  "sa[úu]de\\s+(?:p[úu]blica|coletiva|do\\s+trabalhador|mental|da\\s+fam[íi]lia|da\\s+mulher|da\\s+crian[çc]a)",
+  "epidemiologia",
+  "vigil[âa]ncia\\s+(?:sanit[áa]ria|epidemiol[óo]gica|em\\s+sa[úu]de)",
+  "sistema\\s+[úu]nico\\s+de\\s+sa[úu]de(?:\\s*[-–—(]\\s*sus\\)?)?",
+  "sus(?:\\s*[-–—]\\s*sistema\\s+[úu]nico\\s+de\\s+sa[úu]de)?",
+  "enfermagem(?:\\s+[a-záàâãéêíóôõúç]+){0,3}",
+  "cl[íi]nica\\s+m[ée]dica",
+  "odontologia(?:\\s+[a-záàâãéêíóôõúç]+){0,3}",
+  "farm[áa]cia|farmacologia",
+  "nutri[çc][ãa]o",
+  "fisioterapia",
+  "fonoaudiologia",
+  "terapia\\s+ocupacional",
+  "biomedicina",
+  "medicina(?:\\s+do\\s+trabalho|\\s+preventiva)?",
+  "educa[çc][ãa]o\\s+f[íi]sica",
+  "psicologia(?:\\s+organizacional|\\s+cl[íi]nica|\\s+jur[íi]dica|\\s+escolar|\\s+social)?",
+  "servi[çc]o\\s+social",
+  "pedagogia",
+  "did[áa]tica",
+  "conhecimentos\\s+(?:pedag[óo]gicos|banc[áa]rios|espec[íi]ficos(?:\\s+do\\s+cargo)?|t[ée]cnicos|locais|regionais)",
+  "vendas\\s+e\\s+negocia[çc][ãa]o",
+  "atendimento,\\s*vendas\\s+e\\s+negocia[çc][ãa]o",
+  "mercado\\s+financeiro(?:\\s+e\\s+de\\s+capitais)?",
+  "sistema\\s+financeiro\\s+nacional",
+  "tr[âa]nsito|legisla[çc][ãa]o\\s+de\\s+tr[âa]nsito|c[óo]digo\\s+de\\s+tr[âa]nsito\\s+brasileiro",
+  "engenharia\\s+(?:civil|el[ée]trica|eletr[ôo]nica|mec[âa]nica|ambiental|florestal|de\\s+produ[çc][ãa]o|de\\s+seguran[çc]a(?:\\s+do\\s+trabalho)?|agron[ôo]mica|sanit[áa]ria|qu[íi]mica|cartogr[áa]fica|de\\s+transportes|de\\s+telecomunica[çc][õo]es)",
+  "agronomia",
+  "arquitetura\\s+e\\s+urbanismo",
+  "geologia",
+  "seguran[çc]a\\s+(?:do\\s+trabalho|p[úu]blica|org[âa]nica|institucional|patrimonial)",
+  "direitos\\s+e\\s+garantias",
+  "meio\\s+ambiente(?:\\s+e\\s+sustentabilidade)?",
+  "sustentabilidade",
+  "eixo\\s+tem[áa]tico\\s+(?:\\d+|[ivxlcdm]+)(?:\\s*[-–—:]\\s*.{3,80})?",
+  "no[çc][õo]es\\s+(?:b[áa]sicas\\s+)?de\\s+[a-záàâãéêíóôõúç]+(?:\\s+[a-záàâãéêíóôõúç,/\\-]+){0,8}",
+  "conhecimentos\\s+(?:b[áa]sicos\\s+)?(?:de|em|sobre)\\s+[a-záàâãéêíóôõúç]+(?:\\s+[a-záàâãéêíóôõúç,/\\-]+){0,8}",
+  "fundamentos\\s+(?:de|da|do)\\s+[a-záàâãéêíóôõúç]+(?:\\s+[a-záàâãéêíóôõúç,/\\-]+){0,7}",
+  "introdu[çc][ãa]o\\s+(?:a|à|ao)\\s+(?:administra[çc][ãa]o|economia|contabilidade|direito|inform[áa]tica|estat[íi]stica)",
+].join("|");
+
 const KNOWN_SUBJECT_REGEX = new RegExp(
-  "^(?:" +
-    [
-      "l[íi]ngua\\s+portuguesa",
-      "portugu[êe]s(?:\\s+instrumental)?",
-      "l[íi]ngua\\s+inglesa",
-      "ingl[êe]s(?:\\s+instrumental)?",
-      "l[íi]ngua\\s+espanhola",
-      "espanhol",
-      "l[íi]ngua\\s+francesa",
-      "libras",
-      "reda[çc][ãa]o(?:\\s+oficial)?",
-      "correspond[êe]ncia\\s+oficial",
-      "matem[áa]tica(?:\\s+financeira|\\s+e\\s+racioc[íi]nio\\s+l[óo]gico|\\s+b[áa]sica)?",
-      "racioc[íi]nio\\s+l[óo]gico(?:[-\\s]+matem[áa]tico|\\s+e\\s+matem[áa]tic[oa]|\\s+quantitativo)?",
-      "estat[íi]stica(?:\\s+aplicada|\\s+b[áa]sica)?",
-      "inform[áa]tica(?:\\s+b[áa]sica|\\s+aplicada)?",
-      "tecnologia(?:s)?\\s+da\\s+informa[çc][ãa]o(?:\\s+e\\s+comunica[çc][ãa]o)?",
-      "seguran[çc]a\\s+da\\s+informa[çc][ãa]o",
-      "banco\\s+de\\s+dados",
-      "engenharia\\s+de\\s+software",
-      "redes\\s+de\\s+computadores",
-      "ci[êe]ncia\\s+de\\s+dados",
-      "governan[çc]a\\s+de\\s+ti",
-      "desenvolvimento\\s+de\\s+sistemas",
-      "arquitetura\\s+de\\s+(?:computadores|sistemas|software)",
-      "sistemas\\s+operacionais",
-      "direito\\s+(?:constitucional|administrativo|penal|processual\\s+penal|civil|processual\\s+civil|tribut[áa]rio|financeiro|do\\s+trabalho|processual\\s+do\\s+trabalho|previdenci[áa]rio|eleitoral|ambiental|empresarial|comercial|internacional|militar|penal\\s+militar|processual\\s+penal\\s+militar|digital|urban[íi]stico|econ[ôo]mico|sanit[áa]rio|agr[áa]rio|notarial|registral|consumidor|do\\s+consumidor|da\\s+crian[çc]a|da\\s+seguridade)",
-      "direitos\\s+humanos(?:\\s+e\\s+cidadania)?",
-      "legisla[çc][ãa]o(?:\\s+\\S+){0,5}",
-      "[ée]tica(?:\\s+no\\s+servi[çc]o\\s+p[úu]blico|\\s+e\\s+\\S+|\\s+profissional|\\s+na\\s+administra[çc][ãa]o)?",
-      "atualidades(?:\\s+\\S+){0,4}",
-      "realidade\\s+(?:brasileira|hist[óo]rica|geogr[áa]fica|social|pol[íi]tica|\\S+)",
-      "hist[óo]ria(?:\\s+do\\s+brasil|\\s+geral|\\s+de\\s+\\S+|\\s+e\\s+geografia)?",
-      "geografia(?:\\s+do\\s+brasil|\\s+geral|\\s+de\\s+\\S+)?",
-      "geopol[íi]tica(?:\\s+brasileira)?",
-      "contabilidade(?:\\s+geral|\\s+p[úu]blica|\\s+avan[çc]ada|\\s+de\\s+custos|\\s+aplicada)?",
-      "auditoria(?:\\s+governamental|\\s+fiscal|\\s+cont[áa]bil|\\s+interna)?",
-      "economia(?:\\s+brasileira|\\s+e\\s+finan[çc]as|\\s+do\\s+setor\\s+p[úu]blico|pol[íi]tica)?",
-      "finan[çc]as\\s+p[úu]blicas",
-      "administra[çc][ãa]o(?:\\s+p[úu]blica|\\s+geral|\\s+financeira\\s+e\\s+or[çc]ament[áa]ria|\\s+de\\s+recursos\\s+materiais|\\s+de\\s+pessoas|\\s+geral\\s+e\\s+p[úu]blica)?",
-      "afo(?:\\s*[-–—]\\s*.+)?",
-      "or[çc]amento\\s+p[úu]blico",
-      "gest[ãa]o\\s+(?:de\\s+pessoas|p[úu]blica|de\\s+projetos|de\\s+processos|da\\s+qualidade|de\\s+materiais|documental|patrimonial)",
-      "arquivologia",
-      "atendimento\\s+ao\\s+p[úu]blico",
-      "comunica[çc][ãa]o\\s+social",
-      "pol[íi]ticas\\s+p[úu]blicas",
-      "f[íi]sica(?:\\s+aplicada|\\s+geral)?",
-      "qu[íi]mica(?:\\s+geral|\\s+org[âa]nica|\\s+anal[íi]tica)?",
-      "biologia(?:\\s+geral)?",
-      "criminologia",
-      "medicina\\s+legal",
-      "criminal[íi]stica",
-      "regimento\\s+interno(?:\\s+\\S+){0,4}",
-      "sa[úu]de\\s+p[úu]blica",
-      "sistema\\s+[úu]nico\\s+de\\s+sa[úu]de",
-      "sus",
-      "enfermagem",
-      "odontologia",
-      "farm[áa]cia|farmacologia",
-      "psicologia(?:\\s+organizacional|\\s+cl[íi]nica|\\s+jur[íi]dica)?",
-      "servi[çc]o\\s+social",
-      "pedagogia",
-      "conhecimentos\\s+pedag[óo]gicos",
-      "conhecimentos\\s+banc[áa]rios",
-      "vendas\\s+e\\s+negocia[çc][ãa]o",
-      "mercado\\s+financeiro",
-      "tr[âa]nsito|legisla[çc][ãa]o\\s+de\\s+tr[âa]nsito|c[óo]digo\\s+de\\s+tr[âa]nsito",
-      "engenharia\\s+(?:civil|el[ée]trica|mec[âa]nica|ambiental|florestal|de\\s+produ[çc][ãa]o|de\\s+seguran[çc]a|agron[ôo]mica|sanit[áa]ria)",
-      "seguran[çc]a\\s+do\\s+trabalho",
-      "meio\\s+ambiente",
-      "no[çc][õo]es\\s+de\\s+\\S+(?:\\s+\\S+){0,6}",
-      "conhecimentos\\s+(?:de|em|sobre)\\s+\\S+(?:\\s+\\S+){0,6}",
-      "fundamentos\\s+(?:de|da|do)\\s+\\S+(?:\\s+\\S+){0,5}",
-    ].join("|") +
-    ")(?:\\s*\\([^)]{1,45}\\))?$",
+  `^(?:${SINGLE_DISCIPLINE_PATTERN})(?:\\s*(?:,|/|\\be\\b)\\s*(?:${SINGLE_DISCIPLINE_PATTERN}|administrativo|constitucional|penal|civil|tribut[áa]rio|previdenci[áa]rio|eleitoral|ambiental|financeiro|or[çc]ament[áa]rio|p[úu]blica|geral|estat[íi]stica|matem[áa]tica|l[óo]gica|cidadania|compliance|integridade)){0,2}(?:\\s*\\([^)]{1,50}\\))?$`,
   "i"
 );
+
+// Topic-level words that disqualify a generic match from being treated as a standalone Matéria name
+const TOPIC_DETAIL_DISQUALIFIERS =
+  /\b(?:conceito(?:s)?\s+e\s+|requisitos|atributos|classifica[çc][ãa]o|esp[ée]cies|extin[çc][ãa]o|nulidades|revoga[çc][ãa]o|anula[çc][ãa]o|convalida[çc][ãa]o|compreens[ãa]o\s+e\s+interpreta[çc][ãa]o|leitura\s+e\s+interpreta[çc][ãa]o|emprego\s+d[aeo]s?|concord[âa]ncia\s+verbal|reg[êe]ncia\s+verbal|pontua[çc][ãa]o|acentua[çc][ãa]o\s+gr[áa]fica)\b/i;
 
 // Dot-terminated abbreviations that genuinely precede a number (e.g. "art. 5º", "n. 8.112", "cap. 2")
 const DOT_ABBR_BEFORE_NUMBER = new Set([
   "art", "arts", "n", "nº", "n°", "no", "inc", "al", "par",
   "p", "pp", "pág", "pag", "págs", "vol", "ed", "cap", "sec",
   "tít", "tit", "fl", "fls", "res", "port", "dec", "obs", "ex", "ref",
+]);
+
+// Words that precede a number inside running text when there is NO sentence punctuation before the number
+const INLINE_NUMBER_BLOCKERS = new Set([
+  "art", "arts", "artigo", "artigos", "n", "nº", "n°", "no", "n.º", "n.°",
+  "inc", "inciso", "incisos", "al", "alínea", "alinea", "par", "parágrafo", "paragrafo",
+  "§", "§§", "lei", "leis", "decreto", "decretos", "decreto-lei", "portaria", "portarias",
+  "resolução", "resolucao", "resoluções", "instrução", "instrucao", "súmula", "sumula",
+  "súmulas", "enunciado", "emenda", "ec", "lc", "mp", "in", "cf", "cp", "cc", "cpc", "cpp",
+  "ctn", "clt", "ctb", "cdc", "eca", "lgpd", "lrf", "nbr", "iso", "iec", "abnt", "rfc",
+  "windows", "linux", "office", "word", "excel", "powerpoint", "libreoffice", "android", "ios",
+  "versão", "versao", "item", "itens", "subitem", "anexo", "capítulo", "capitulo",
+  "título", "titulo", "seção", "secao", "livro", "parte", "bloco", "módulo", "modulo",
+  "nível", "nivel", "grau", "graus", "ano", "anos", "dia", "dias", "mês", "meses", "século",
+  "de", "da", "do", "das", "dos", "e", "ou", "a", "o", "as", "os", "um", "uma", "uns", "umas",
+  "à", "às", "ao", "aos", "em", "no", "na", "nos", "nas", "com", "sem", "por", "para",
+  "pelo", "pela", "pelos", "pelas", "até", "ate", "entre", "sobre", "sob", "após", "apos",
+  "desde", "contra", "perante", "conforme", "segundo", "r$", "us$",
 ]);
 
 // Abbreviations that end with a dot and should NOT cause a sentence split
@@ -145,21 +229,19 @@ const ABBREVIATIONS = new Set([
   "tel", "av", "cel", "gen", "maj", "ten", "sgt", "cb", "sd",
 ]);
 
-// Compound prefixes that genuinely retain a hyphen across line breaks (never plain syllables like pro-, pre-, ex-, sub-, co-)
+// Compound prefixes that genuinely retain a hyphen across line breaks
 const HYPHENATED_PREFIXES = new Set([
   "lógico", "sócio", "ético", "político", "técnico", "jurídico", "econômico",
   "físico", "químico", "médico", "pós", "pré", "pró", "recém", "além", "aquém",
   "decreto", "custo", "matéria", "segunda", "terça", "quarta", "quinta", "sexta",
 ]);
 
+// ONLY true prepositions, conjunctions, articles, and incomplete citation prefixes (NEVER nouns/adjectives!)
 const DANGLING_END_WORDS = new Set([
   "de", "da", "do", "das", "dos", "e", "ou", "a", "o", "as", "os", "à", "às", "ao", "aos",
   "em", "no", "na", "nos", "nas", "com", "sem", "por", "para", "pelo", "pela", "pelos",
   "pelas", "que", "entre", "sobre", "sob", "ante", "após", "até", "contra", "desde",
-  "perante", "segundo", "conforme", "mediante", "durante", "lei", "leis", "decreto",
-  "portaria", "resolução", "nº", "n.", "art.", "arts.", "inciso", "alínea", "seção",
-  "capítulo", "título", "código", "constituição", "estatuto", "regimento", "sistema",
-  "processo", "direito", "administração", "pública", "federal", "estadual", "municipal",
+  "perante", "segundo", "conforme", "mediante", "durante", "nº", "n°", "n.", "art.", "arts.",
 ]);
 
 // ============================================================================
@@ -178,7 +260,10 @@ function normalizeUnicode(text: string): string {
     .replace(/\r/g, "\n")
     .replace(/[\u00A0\u2007\u202F]/g, " ")
     .replace(/[\u200B-\u200D\uFEFF\u200E\u200F]/g, "")
-    .replace(/\t/g, "    ");
+    // Marker followed by tab (e.g. "1.\tCompreensão", "•\tItem", "a)\tItem") -> space
+    .replace(/(^|\n)([ \t]*(?:[-•*▪▸►➢➤✓✔–—]|\d{1,2}(?:\.\d{1,2}){0,4}[.)\-–—]?|[a-zA-Z]\)|[IVXLCDM]{1,5}[.)\-–—]))\t+/g, "$1$2 ")
+    // Table column tabs (e.g. "Língua Portuguesa\t1. Compreensão...") -> newline
+    .replace(/\t+/g, "\n");
 }
 
 function cleanSpaces(text: string): string {
@@ -190,7 +275,6 @@ function stripMarkdownHeading(line: string): { level: number; text: string } {
   if (m) {
     return { level: m[1].length, text: cleanSpaces(m[2]) };
   }
-  // Strip wrapping bold **...** or __...__
   const bold = line.match(/^(?:\*\*|__)(.+?)(?:\*\*|__)$/);
   if (bold) {
     return { level: 0, text: cleanSpaces(bold[1]) };
@@ -199,7 +283,6 @@ function stripMarkdownHeading(line: string): { level: number; text: string } {
 }
 
 function isAllCapsText(str: string): boolean {
-  // Remove numbers, punctuation, parenthetical annotations, and Portuguese connectors
   const cleaned = str
     .replace(/\([^)]*\)/g, " ")
     .replace(/\b(?:de|da|do|das|dos|e|ou|em|no|na|nos|nas|para|por|com|sem|a|o|as|os|à|às|ao|aos)\b/g, " ");
@@ -221,19 +304,35 @@ function countUnclosedParens(str: string): number {
 function isNoiseLine(trimmed: string): boolean {
   if (!trimmed) return true;
   if (/^[-=_*•·~]{3,}$/.test(trimmed)) return true;
-  return PDF_NOISE_PATTERNS.some((re) => re.test(trimmed));
+  if (PDF_NOISE_PATTERNS.some((re) => re.test(trimmed))) return true;
+  if (PREAMBLE_NOISE_PATTERNS.some((re) => re.test(trimmed))) return true;
+  return false;
+}
+
+function isCargoHeaderOnly(trimmed: string): boolean {
+  // e.g. "CARGO 1: ANALISTA JUDICIÁRIO - ÁREA ADMINISTRATIVA" (with no syllabus after it)
+  if (!/^(?:CARGO|EMPREGO|FUN[ÇC][ÃA]O|ESPECIALIDADE)\s*(?:\d+|[IVXLCDM]+)?\s*[:–—-]\s*/i.test(trimmed)) {
+    return false;
+  }
+  const afterFirstColon = trimmed.replace(/^(?:CARGO|EMPREGO|FUN[ÇC][ÃA]O|ESPECIALIDADE)\s*(?:\d+|[IVXLCDM]+)?\s*[:–—-]\s*/i, "");
+  // If it doesn't contain a numbered topic list "1 " or multiple semicolons, it's just a Cargo title header
+  return !/:\s*0?1(?:[.)\-–—]|\s)/.test(afterFirstColon) && (afterFirstColon.match(/;/g)?.length ?? 0) < 2 && afterFirstColon.length < 120;
+}
+
+function startsWithTopicOne(str: string): boolean {
+  return /^0?1(?:\.0?1){0,2}(?:\s*[.)\-–—]+|\s+[A-ZÁÀÂÃÉÊÍÓÔÕÚÇa-záàâãéêíóôõúç("“'\[])/.test(str.trim());
 }
 
 function isAreaHeader(line: string): boolean {
   const { level, text } = stripMarkdownHeading(line);
-  if (level === 1 && text.length <= 90) return true;
+  if (level === 1 && text.length <= 95) return true;
 
   const cleaned = cleanSpaces(text).replace(/[:–—-]+$/, "").trim();
-  if (!cleaned || cleaned.length > 110) return false;
-  if (/[;.]$/.test(text) && text.length > 75) return false;
+  if (!cleaned || cleaned.length > 125) return false;
+  if (/[;.]$/.test(text) && text.length > 85) return false;
 
-  // If it has a colon followed by numbered syllabus content, it's a subject or content, not a standalone Area
-  if (/:\s*(?:1[\s.)]|a\)|[-•*])/.test(text)) return false;
+  // If it has a colon followed by numbered syllabus content, preSplitStructuralBoundaries handles splitting it first
+  if (/:\s*(?:0?1[\s.)-]|a\)|[-•*])/.test(text)) return false;
 
   return AREA_PATTERNS.some((re) => re.test(cleaned));
 }
@@ -246,18 +345,26 @@ function normalizeAreaName(line: string): string {
     .trim();
 }
 
-function stripLeadingOrderPrefix(str: string): { prefix: string | null; rest: string; numParts: number[] | null; isRoman: boolean } {
-  // Check numbered prefix: "4. NOÇÕES DE DIREITO" or "1.1 LÍNGUA PORTUGUESA" or "4 - DIREITO"
-  const numMatch = str.match(/^(\d{1,2}(?:\.\d{1,2}){0,2})\s*(?:[.)\-–—]\s*|\s+)(.+)$/);
-  if (numMatch) {
+function stripLeadingOrderPrefix(str: string): {
+  prefix: string | null;
+  rest: string;
+  numParts: number[] | null;
+  isRoman: boolean;
+} {
+  // Check numbered prefix: "4. NOÇÕES DE DIREITO", "14.2.1.1 LÍNGUA PORTUGUESA", "01 - DIREITO"
+  const numMatch = str.match(/^(\d{1,2}(?:\.\d{1,2}){0,4})\s*(?:[.)\-–—]+\s*|\s+)(.+)$/);
+  if (numMatch && !/^\d+\.\d{3}\b/.test(str)) {
     const parts = numMatch[1].split(".").map(Number);
     if (parts.every((n) => n >= 1 && n <= 99)) {
       return { prefix: numMatch[1], rest: numMatch[2].trim(), numParts: parts, isRoman: false };
     }
   }
   // Check Roman numeral prefix: "I - LÍNGUA PORTUGUESA", "II. DIREITO"
-  const romanMatch = str.match(/^([IVXLCDM]{1,5})\s*[.)\-–—]\s+(.+)$/);
-  if (romanMatch && /^(?:M{0,3})(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$/.test(romanMatch[1])) {
+  const romanMatch = str.match(/^([IVXLCDM]{1,5})\s*[.)\-–—]+\s+(.+)$/);
+  if (
+    romanMatch &&
+    /^(?:M{0,3})(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$/.test(romanMatch[1])
+  ) {
     return { prefix: romanMatch[1], rest: romanMatch[2].trim(), numParts: null, isRoman: true };
   }
   return { prefix: null, rest: str, numParts: null, isRoman: false };
@@ -265,247 +372,433 @@ function stripLeadingOrderPrefix(str: string): { prefix: string | null; rest: st
 
 function matchesKnownSubject(candidate: string): boolean {
   const cleaned = cleanSpaces(candidate)
-    .replace(/^(?:DISCIPLINA|MAT[ÉE]RIA)\s*(?:\d+|[IVXLCDM]+)?\s*[:–—-]\s*/i, "")
-    .replace(/[:–—-]+$/, "")
+    .replace(/^(?:DISCIPLINA|MAT[ÉE]RIA|COMPONENTE\s+CURRICULAR)\s*(?:\d+|[IVXLCDM]+)?\s*[:–—-]\s*/i, "")
+    .replace(/[:–—.-]+$/, "")
     .trim();
+
+  if (!cleaned || cleaned.length > 105 || cleaned.includes(";")) return false;
+  if (TOPIC_DETAIL_DISQUALIFIERS.test(cleaned)) return false;
+
   const { rest } = stripLeadingOrderPrefix(cleaned);
+  const words = rest.split(/\s+/).filter(Boolean);
+  if (words.length > 14) return false;
+
   return KNOWN_SUBJECT_REGEX.test(cleaned) || (rest !== cleaned && KNOWN_SUBJECT_REGEX.test(rest));
 }
 
 interface InlineSubjectSplit {
   materiaName: string;
   content: string;
+  numDepth: number | null;
 }
 
 /**
- * Checks if a line has the pattern `MATÉRIA: conteúdo programático...`
- * e.g. "LÍNGUA PORTUGUESA: 1 Compreensão e interpretação de textos..."
+ * Checks if a line has the pattern `MATÉRIA: conteúdo...` or `MATÉRIA – conteúdo...`
+ * Supports multiple colons (e.g. "DISCIPLINA 1: LÍNGUA PORTUGUESA: 1 ...", "2 ESTADO DE DIREITO: CIDADANIA: 2.1 ..."),
+ * multi-level section prefixes ("14.2.1.1 LÍNGUA PORTUGUESA: 1 ..."), and dash separators.
  */
 function tryExtractInlineSubject(line: string): InlineSubjectSplit | null {
   const { text } = stripMarkdownHeading(line);
 
-  // Explicit label: "MATÉRIA: Direito Penal" (standalone) handled elsewhere;
-  // check for colon separating subject from content
-  const colonIdx = text.indexOf(":");
-  if (colonIdx <= 1 || colonIdx > 95) return null;
-
-  const prefix = text.slice(0, colonIdx).trim();
-  const rest = text.slice(colonIdx + 1).trim();
-  if (!rest || rest.length < 4) return null;
-
-  // Exclude legal divisions, notes, or explicit sub-numbered topics (e.g. "3.2 Extinção do ato:")
-  if (NON_SUBJECT_PREFIXES.test(prefix)) return null;
-  if (/^\d+\.\d+/.test(prefix)) return null; // 3.2 ... is a subtopic, never an inline subject
-  if (/^[-•*▪▸►➢➤✓✔]/.test(prefix)) return null;
-  if (/^[a-z]\)/.test(prefix)) return null;
-
-  // Explicit "MATÉRIA:" or "DISCIPLINA:" with content on same line? Usually "DISCIPLINA: Português" has no syllabus after it
-  if (/^(?:MAT[ÉE]RIA|DISCIPLINA)\s*(?:\d+|[IVXLCDM]+)?$/i.test(prefix)) {
-    return null;
-  }
-
-  // Must not look like a numbered topic with colon unless prefix is ALL CAPS or known subject + rest starts with 1
-  const { numParts, rest: unprefixed } = stripLeadingOrderPrefix(prefix);
-  const words = unprefixed.split(/\s+/).filter(Boolean);
-  if (words.length > 12) return null;
-
-  const restStartsWithTopicOne = /^1(?:\.1)?(?:\s*[.)\-–—]|\s+[A-ZÁÀÂÃÉÊÍÓÔÕÚÇa-z])/.test(rest);
-  const restHasMultipleClauses =
-    (rest.match(/;/g)?.length ?? 0) >= 2 ||
-    (rest.length >= 90 && (rest.match(/\.\s+[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ]/g)?.length ?? 0) >= 1);
-  const prefixAllCaps = isAllCapsText(unprefixed);
-  const prefixKnown = matchesKnownSubject(prefix);
-
-  // If prefix has a number like "1. Classes de palavras: substantivo, adjetivo..." -> NOT a subject!
-  if (numParts && numParts.length >= 1) {
-    // Only accept numbered inline subject if prefix is ALL CAPS or known subject AND rest starts with 1 or sub-numbering
-    const expectedSub = `${numParts[0]}.1`;
-    const restStartsWithSub = rest.startsWith(expectedSub) || restStartsWithTopicOne;
-    if ((prefixAllCaps || prefixKnown) && (restStartsWithSub || restHasMultipleClauses)) {
-      return { materiaName: cleanSpaces(prefix), content: rest };
+  // Explicit "DISCIPLINA: Português" with NO syllabus after it -> standalone subject, not inline
+  if (/^(?:DISCIPLINA|MAT[ÉE]RIA)\s*(?:\d+|[IVXLCDM]+)?\s*[:–—-]\s*[^:;]{2,70}$/i.test(text)) {
+    const afterLabel = text.replace(/^(?:DISCIPLINA|MAT[ÉE]RIA)\s*(?:\d+|[IVXLCDM]+)?\s*[:–—-]\s*/i, "").trim();
+    if (!startsWithTopicOne(afterLabel) && !afterLabel.includes(":")) {
+      return null;
     }
-    return null;
   }
 
-  // Unnumbered prefix before colon:
-  // Case 1: ALL CAPS subject (classic Cebraspe/FCC/FGV): "LÍNGUA PORTUGUESA: 1 Compreensão..."
-  if (prefixAllCaps && (restStartsWithTopicOne || restHasMultipleClauses || prefixKnown || rest.length >= 25)) {
-    return { materiaName: cleanSpaces(prefix), content: rest };
+  // Collect candidate separator positions: all colons up to index 115, plus top-level " - " / " – " / " — " up to index 85
+  const candidates: { sepStart: number; sepEnd: number; isColon: boolean }[] = [];
+  let parenDepth = 0;
+
+  for (let i = 0; i < Math.min(text.length, 115); i++) {
+    const ch = text[i];
+    if (ch === "(" || ch === "[") parenDepth++;
+    else if (ch === ")" || ch === "]") parenDepth = Math.max(0, parenDepth - 1);
+    else if (parenDepth === 0) {
+      if (ch === ":" && i >= 2) {
+        candidates.push({ sepStart: i, sepEnd: i + 1, isColon: true });
+      } else if (
+        i >= 3 &&
+        i <= 85 &&
+        (ch === "-" || ch === "–" || ch === "—") &&
+        /\s/.test(text[i - 1]) &&
+        /\s/.test(text[i + 1] || "")
+      ) {
+        candidates.push({ sepStart: i - 1, sepEnd: i + 2, isColon: false });
+      }
+    }
   }
 
-  // Case 2: Known subject in Title Case: "Língua Portuguesa: 1. Interpretação... 2. Ortografia..."
-  if (prefixKnown && (restStartsWithTopicOne || restHasMultipleClauses || rest.length >= 30)) {
-    return { materiaName: cleanSpaces(prefix), content: rest };
-  }
+  // Prefer colon matches first (trying rightmost valid subject colon when subject itself contains a colon, or leftmost valid)
+  const colonCandidates = candidates.filter((c) => c.isColon);
+  const dashCandidates = candidates.filter((c) => !c.isColon);
 
-  // Case 3: Short Title Case heading followed immediately by "1 " or "1. "
-  if (
-    words.length <= 7 &&
-    /^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ]/.test(prefix) &&
-    !/[.;?!]/.test(prefix) &&
-    restStartsWithTopicOne
-  ) {
-    return { materiaName: cleanSpaces(prefix), content: rest };
+  for (const group of [colonCandidates, dashCandidates]) {
+    // Evaluate in reverse order for multi-colon subject titles like "DISCIPLINA 1: LÍNGUA PORTUGUESA: 1 ..."
+    // or "2 DESAFIOS DO ESTADO DE DIREITO: DEMOCRACIA E CIDADANIA: 2.1 ..."
+    const ordered = group.length > 1 ? [...group].reverse() : group;
+
+    for (const cand of ordered) {
+      const rawPrefix = text.slice(0, cand.sepStart).trim();
+      const rest = text.slice(cand.sepEnd).trim();
+      if (!rawPrefix || !rest || rest.length < 4) continue;
+
+      // Strip optional "DISCIPLINA 1:" / "MATÉRIA:" wrapper from rawPrefix before testing
+      const prefix = rawPrefix
+        .replace(/^(?:DISCIPLINA|MAT[ÉE]RIA)\s*(?:\d+|[IVXLCDM]+)?\s*[:–—-]\s*/i, "")
+        .trim();
+
+      if (!prefix || NON_SUBJECT_PREFIXES.test(prefix)) continue;
+      if (/^[-•*▪▸►➢➤✓✔]/.test(prefix)) continue;
+      if (/^(?:[a-z]\)|\([a-z]\))/i.test(prefix)) continue;
+      if (isAreaHeader(prefix)) continue;
+      if (/^(?:CARGO|EMPREGO|FUN[ÇC][ÃA]O)\b/i.test(prefix)) continue;
+
+      const { numParts, isRoman, rest: unprefixed } = stripLeadingOrderPrefix(prefix);
+      const words = unprefixed.split(/\s+/).filter(Boolean);
+      if (words.length === 0 || words.length > 13) continue;
+      // Prefix should not contain sentence-ending punctuation or semicolons
+      if (/[;?!]/.test(unprefixed)) continue;
+
+      const restStartsOne = startsWithTopicOne(rest);
+      const expectedSubPrefix = numParts ? `${numParts.join(".")}.1` : null;
+      const restStartsExpectedSub = expectedSubPrefix
+        ? new RegExp(`^${expectedSubPrefix.replace(/\./g, "\\.")}(?:\\b|[.)\\-–—])`).test(rest)
+        : false;
+      const restHasSyllabusBody =
+        (rest.match(/;/g)?.length ?? 0) >= 2 ||
+        (rest.length >= 65 && (rest.match(/\.\s+[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ0-9]/g)?.length ?? 0) >= 1);
+
+      const prefixAllCaps = isAllCapsText(unprefixed);
+      const prefixKnown = matchesKnownSubject(prefix);
+
+      if (cand.isColon) {
+        // Numbered prefix before colon: e.g. "1. LÍNGUA PORTUGUESA: 1.1 ...", "14.2.1.1 LÍNGUA PORTUGUESA: 1 ..."
+        // Must NOT match ordinary subtopics like "3.2 Extinção do ato: cassação, caducidade..."
+        if (numParts && numParts.length >= 1) {
+          if (
+            (prefixAllCaps || prefixKnown) &&
+            (restStartsOne || restStartsExpectedSub || (prefixKnown && (restHasSyllabusBody || rest.length >= 25)))
+          ) {
+            return { materiaName: cleanSpaces(prefix), content: rest, numDepth: numParts.length };
+          }
+          continue;
+        }
+
+        // Roman numeral or unnumbered prefix before colon
+        if (prefixAllCaps && (restStartsOne || restHasSyllabusBody || prefixKnown || rest.length >= 20)) {
+          return { materiaName: cleanSpaces(prefix), content: rest, numDepth: isRoman ? 0 : null };
+        }
+
+        if (prefixKnown && (restStartsOne || restHasSyllabusBody || rest.length >= 15)) {
+          return { materiaName: cleanSpaces(prefix), content: rest, numDepth: isRoman ? 0 : null };
+        }
+
+        if (
+          words.length <= 8 &&
+          /^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ]/.test(unprefixed) &&
+          !/\./.test(unprefixed) &&
+          restStartsOne
+        ) {
+          return { materiaName: cleanSpaces(prefix), content: rest, numDepth: isRoman ? 0 : null };
+        }
+      } else {
+        // Dash separator ("LÍNGUA PORTUGUESA – 1. Compreensão..." or "LÍNGUA PORTUGUESA – Leitura e interpretação... Pontuação.")
+        if (numParts && !(prefixAllCaps && (restStartsOne || restStartsExpectedSub))) continue;
+
+        if ((prefixAllCaps || prefixKnown) && (restStartsOne || (restHasSyllabusBody && rest.length >= 55))) {
+          return { materiaName: cleanSpaces(prefix), content: rest, numDepth: numParts ? numParts.length : null };
+        }
+      }
+    }
   }
 
   return null;
 }
 
+interface ParserContextState {
+  insideMateria: boolean;
+  materiaNumDepth: number | null;
+}
+
 /**
- * Checks whether a standalone line is a Matéria (Subject) header using context (prev/next lines).
+ * Checks whether a standalone line is a Matéria (Subject) header using surrounding line context.
  */
 function isStandaloneSubjectHeader(
   lines: RawLine[],
   index: number,
-  insideMateria: boolean
-): boolean {
+  state: ParserContextState
+): { isSubject: boolean; numDepth: number | null } {
+  const NO = { isSubject: false, numDepth: null };
   const current = lines[index];
   const { level, text } = stripMarkdownHeading(current.text);
   const cleaned = cleanSpaces(text);
 
-  if (!cleaned || cleaned.length < 3 || cleaned.length > 105) return false;
-  if (isAreaHeader(cleaned)) return false;
+  if (!cleaned || cleaned.length < 2 || cleaned.length > 110) return NO;
+  if (isAreaHeader(cleaned) || isCargoHeaderOnly(cleaned)) return NO;
 
   // Markdown ## or ### heading
-  if (level >= 2 && level <= 3) return true;
+  if (level >= 2 && level <= 3) return { isSubject: true, numDepth: null };
 
   // Explicit prefix "DISCIPLINA: ..." or "MATÉRIA: ..."
-  if (/^(?:DISCIPLINA|MAT[ÉE]RIA)\s*(?:\d+|[IVXLCDM]+)?\s*[:–—-]\s*.+/i.test(cleaned)) {
-    return true;
+  if (/^(?:DISCIPLINA|MAT[ÉE]RIA|COMPONENTE\s+CURRICULAR)\s*(?:\d+|[IVXLCDM]+)?\s*[:–—-]\s*.+/i.test(cleaned)) {
+    return { isSubject: true, numDepth: null };
   }
 
   // Never a subject if it starts with bullets, lowercase letter, or legal divisions
-  if (/^[-•*▪▸►➢➤✓✔–—]/.test(cleaned)) return false;
-  if (/^[a-z]\)/.test(cleaned) || /^\([a-z]\)/i.test(cleaned)) return false;
-  if (NON_SUBJECT_PREFIXES.test(cleaned)) return false;
-
-  // Trailing semicolon or comma -> not a subject heading
-  if (/[;,]$/.test(cleaned)) return false;
+  if (/^[-•*▪▸►➢➤✓✔–—]/.test(cleaned)) return NO;
+  if (/^[a-z]\)/.test(cleaned) || /^\([a-z]\)/i.test(cleaned)) return NO;
+  if (NON_SUBJECT_PREFIXES.test(cleaned)) return NO;
+  if (/[;,]$/.test(cleaned)) return NO;
 
   const next = lines[index + 1];
   const nextText = next ? stripMarkdownHeading(next.text).text.trim() : "";
   const prev = index > 0 ? lines[index - 1] : null;
   const prevText = prev ? stripMarkdownHeading(prev.text).text.trim() : "";
 
-  const nextStartsWithOne = /^1(?:\.1)?(?:\s*[.)\-–—]|\s+[A-ZÁÀÂÃÉÊÍÓÔÕÚÇa-z])/.test(nextText);
-  const nextIsBullet = /^[-•*▪▸►➢➤✓✔–—]/.test(nextText);
-  const nextIsProse =
-    nextText.length >= 85 ||
-    (nextText.match(/;/g)?.length ?? 0) >= 2 ||
-    (nextText.match(/\.\s+[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ]/g)?.length ?? 0) >= 2;
   const nextIsAreaOrEnd = !next || isAreaHeader(nextText);
+  if (nextIsAreaOrEnd) return NO;
+
+  const nextStartsOne = startsWithTopicOne(nextText);
+  const nextIsBullet = /^[-•*▪▸►➢➤✓✔–—]\s+/.test(nextText);
+  const nextIsProse =
+    nextText.length >= 75 ||
+    (nextText.match(/;/g)?.length ?? 0) >= 2 ||
+    (nextText.match(/\.\s+[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ]/g)?.length ?? 0) >= 1;
+  const prevWasAreaOrStart = !prev || isAreaHeader(prevText) || !state.insideMateria;
 
   const { numParts, isRoman, rest: unprefixed } = stripLeadingOrderPrefix(cleaned);
   const isAllCaps = isAllCapsText(unprefixed);
   const isKnown = matchesKnownSubject(cleaned);
-
-  // Case A: Multi-level numbered line (e.g. "1.1 LÍNGUA PORTUGUESA" or "4.1 Constituição")
-  if (numParts && numParts.length >= 2) {
-    // Only treat as Materia if it's ALL CAPS or known subject AND the next line goes deeper (e.g. 1.1.1) or resets to 1.
-    const deeperPrefix = `${numParts.join(".")}.1`;
-    const nextGoesDeeper = nextText.startsWith(deeperPrefix) || nextStartsWithOne;
-    if ((isAllCaps || isKnown) && nextGoesDeeper && !insideMateria) {
-      return true;
-    }
-    return false;
-  }
-
-  // Case B: Single-level numbered line (e.g. "4. NOÇÕES DE DIREITO" vs "1. Compreensão de textos")
-  if (numParts && numParts.length === 1) {
-    const subPrefix = `${numParts[0]}.1`;
-    const nextStartsWithSub = new RegExp(`^${subPrefix.replace(".", "\\.")}(?:\\s|[.)\\-–—])`).test(nextText);
-    const nextIsSibling = new RegExp(`^${numParts[0] + 1}(?:\\s*[.)\\-–—]|\\s+)`).test(nextText);
-
-    // If next is a sibling topic like "2. ...", then "1. ..." is a Topic, NOT a Materia
-    if (nextIsSibling && !isKnown) return false;
-
-    // Look ahead: if we have "4. NOÇÕES DE DIREITO" followed by "4.1 ..." (mixed case) or "1. ..."
-    if (nextStartsWithOne && (isAllCaps || isKnown)) return true;
-
-    if (nextStartsWithSub && (isAllCaps || isKnown)) {
-      // Check if children under 4.1 have further nesting (4.1.1, Título, bullets) OR if 4.1 is mixed-case while 4. is ALL CAPS
-      const nextIsMixedCase = !isAllCapsText(nextText);
-      const prevWasAreaOrBlank = !prev || current.blankBefore || isAreaHeader(prevText);
-      if ((isAllCaps && nextIsMixedCase && (prevWasAreaOrBlank || isKnown)) || (isKnown && prevWasAreaOrBlank)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  // Case C: Roman numeral line (e.g. "I - LÍNGUA PORTUGUESA")
-  if (isRoman) {
-    if ((isAllCaps || isKnown) && (nextStartsWithOne || nextIsBullet || nextIsProse || !insideMateria)) {
-      return true;
-    }
-    return false;
-  }
-
-  // Case D: Unnumbered standalone line
   const endsWithPeriod = /\.$/.test(cleaned);
   const endsWithColon = /:$/.test(cleaned);
-  const words = cleaned.replace(/:$/, "").split(/\s+/).filter(Boolean);
+  const words = unprefixed.replace(/:$/, "").split(/\s+/).filter(Boolean);
 
-  // If it ends with a period and isn't a known subject or ALL CAPS followed by "1.", it's probably a topic
-  if (endsWithPeriod && !isKnown && !(isAllCaps && nextStartsWithOne)) {
-    return false;
+  if (words.length > 14) return NO;
+
+  // Case A: Numbered line (e.g. "1. LÍNGUA PORTUGUESA", "2. Raciocínio Lógico", "14.2.1.1 LÍNGUA PORTUGUESA")
+  if (numParts && numParts.length >= 1) {
+    const depth = numParts.length;
+    const subPrefix = `${numParts.join(".")}.`;
+    const nextStartsChildSub =
+      nextText.startsWith(`${subPrefix}1`) || nextText.startsWith(`${subPrefix}01`);
+
+    // Check if next line is a sibling at the same depth (e.g. "1. ..." followed directly by "2. ...")
+    const nextNum = stripLeadingOrderPrefix(nextText).numParts;
+    const nextIsImmediateSibling =
+      nextNum !== null &&
+      nextNum.length === depth &&
+      nextNum[depth - 1] === numParts[depth - 1] + 1 &&
+      nextNum.slice(0, depth - 1).every((v, idx) => v === numParts[idx]);
+
+    if (nextIsImmediateSibling) return NO;
+
+    // 1. Numbering resets to "1." on the very next line (e.g. "2. DIREITO PENAL" -> "1. Aplicação da lei")
+    if (nextStartsOne && !(depth === 1 && numParts[0] === 1 && nextNum?.length === 2)) {
+      if (isAllCaps || isKnown || (!endsWithPeriod && words.length <= 9)) {
+        return { isSubject: true, numDepth: depth };
+      }
+    }
+
+    // 2. Next line is child sub-numbering (e.g. "1. Língua Portuguesa" -> "1.1 Compreensão..." or "14.2.1.1 ..." -> "14.2.1.1.1 ...")
+    if (nextStartsChildSub) {
+      const atSubjectLevel = !state.insideMateria || state.materiaNumDepth === depth;
+      if (atSubjectLevel) {
+        // Check if there are deeper grandchildren (e.g. 1.1.1) within the next few lines
+        const grandchildPrefix = `${numParts.join(".")}.1.1`;
+        let hasGrandchildren = false;
+        for (let k = index + 1; k < Math.min(lines.length, index + 8); k++) {
+          const kt = lines[k].text;
+          if (kt.startsWith(grandchildPrefix) || /^(?:t[íi]tulo|cap[íi]tulo|[a-z]\))/i.test(kt)) {
+            hasGrandchildren = true;
+            break;
+          }
+        }
+
+        if (isKnown || isAllCaps || hasGrandchildren) {
+          return { isSubject: true, numDepth: depth };
+        }
+      }
+    }
+
+    // 3. Numbered subject followed by unnumbered syllabus lines / bullets / prose (e.g. "1. Língua Portuguesa\nLeitura e interpretação...")
+    const nextHasNoNumber = nextNum === null;
+    if (
+      nextHasNoNumber &&
+      (!state.insideMateria || state.materiaNumDepth === depth) &&
+      (isKnown || (isAllCaps && !endsWithPeriod && words.length <= 10))
+    ) {
+      return { isSubject: true, numDepth: depth };
+    }
+
+    return NO;
   }
 
-  // Known Brazilian subject on its own line!
-  if (isKnown && !nextIsAreaOrEnd) {
-    // Even if inside a materia, a standalone known subject preceded by blank line or followed by 1. / prose / bullets is a new Materia
-    if (current.blankBefore || !insideMateria || nextStartsWithOne || nextIsProse || nextIsBullet || isAllCaps || endsWithColon) {
-      return true;
+  // Case B: Roman numeral line (e.g. "I - LÍNGUA PORTUGUESA", "II - Raciocínio Lógico")
+  if (isRoman) {
+    if (
+      (isAllCaps || isKnown || nextStartsOne) &&
+      (!state.insideMateria || state.materiaNumDepth === 0 || nextStartsOne || nextIsBullet || nextIsProse)
+    ) {
+      return { isSubject: true, numDepth: 0 };
     }
-    // Check if previous line ended with `.` or `;` (end of previous subject's syllabus!)
-    if (/[.;]$/.test(prevText)) {
-      return true;
+    return NO;
+  }
+
+  // Case C: Unnumbered standalone line
+  if (endsWithPeriod && !isKnown && !(isAllCaps && nextStartsOne)) {
+    return NO;
+  }
+
+  // 1. Any short heading (<= 11 words, no semicolon) immediately followed by "1." / "01." / "1 -"
+  if (nextStartsOne && !endsWithPeriod && words.length <= 11 && !cleaned.includes(";")) {
+    return { isSubject: true, numDepth: null };
+  }
+
+  // 2. Known Brazilian subject on its own line!
+  if (isKnown && !endsWithPeriod) {
+    if (
+      prevWasAreaOrStart ||
+      current.blankBefore ||
+      nextStartsOne ||
+      nextIsProse ||
+      nextIsBullet ||
+      isAllCaps ||
+      endsWithColon ||
+      /[.;]$/.test(prevText)
+    ) {
+      return { isSubject: true, numDepth: null };
     }
   }
 
-  // ALL CAPS standalone line (e.g. "LEGISLAÇÃO PORTUÁRIA", "PALEOGRAFIA")
-  if (isAllCaps && words.length <= 12 && !endsWithPeriod && !nextIsAreaOrEnd) {
-    // Avoid mistaking ALL CAPS bullet-less topic lists for subjects:
-    // If previous line was ALSO ALL CAPS and short (no blank line between them) and next is ALSO short ALL CAPS, they're topics!
-    const prevWasShortCaps = prev && !current.blankBefore && isAllCapsText(prevText) && prevText.length < 85 && !isAreaHeader(prevText);
-    const nextIsShortCaps = next && !next.blankBefore && isAllCapsText(nextText) && nextText.length < 85 && !isAreaHeader(nextText) && !nextStartsWithOne;
-    if (prevWasShortCaps && nextIsShortCaps) {
-      return false;
+  // 3. ALL CAPS standalone line (e.g. "LEGISLAÇÃO PORTUÁRIA", "GOVERNANÇA CORPORATIVA")
+  if (isAllCaps && words.length <= 12 && !endsWithPeriod) {
+    const nextIsAlsoShortCaps =
+      !next.blankBefore &&
+      isAllCapsText(nextText) &&
+      nextText.length < 85 &&
+      !isAreaHeader(nextText) &&
+      !nextStartsOne &&
+      !tryExtractInlineSubject(nextText);
+
+    // If an entire list of topics is in ALL CAPS, don't mistake every line for a subject
+    if (nextIsAlsoShortCaps && !isKnown && !endsWithColon) {
+      return NO;
     }
-    if (current.blankBefore || !insideMateria || nextStartsWithOne || nextIsProse || nextIsBullet || endsWithColon || /[.;]$/.test(prevText)) {
-      return true;
+
+    if (
+      prevWasAreaOrStart ||
+      current.blankBefore ||
+      nextStartsOne ||
+      nextIsProse ||
+      nextIsBullet ||
+      endsWithColon ||
+      /[.;]$/.test(prevText)
+    ) {
+      return { isSubject: true, numDepth: null };
     }
   }
 
-  // Structural Title-Case Heading (for niche subjects not in dictionary)
+  // 4. Short Title-Case heading ending with ":" or followed by prose/bullets at a section boundary
   if (
     !endsWithPeriod &&
     words.length <= 9 &&
     /^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ]/.test(cleaned) &&
-    !nextIsAreaOrEnd &&
-    (current.blankBefore || !insideMateria || isAreaHeader(prevText) || /[.;]$/.test(prevText)) &&
-    (nextStartsWithOne || nextIsProse || (endsWithColon && nextIsBullet))
+    !cleaned.includes(";")
   ) {
-    return true;
+    if (endsWithColon && (prevWasAreaOrStart || current.blankBefore || /[.;]$/.test(prevText))) {
+      return { isSubject: true, numDepth: null };
+    }
+    if (
+      (prevWasAreaOrStart || current.blankBefore || /[.;]$/.test(prevText)) &&
+      nextIsProse &&
+      !nextText.includes(":")
+    ) {
+      return { isSubject: true, numDepth: null };
+    }
   }
 
-  return false;
+  return NO;
 }
 
 function cleanSubjectName(name: string): string {
   const { text } = stripMarkdownHeading(name);
   return cleanSpaces(text)
-    .replace(/^(?:DISCIPLINA|MAT[ÉE]RIA)\s*(?:\d+|[IVXLCDM]+)?\s*[:–—-]\s*/i, "")
+    .replace(/^(?:DISCIPLINA|MAT[ÉE]RIA|COMPONENTE\s+CURRICULAR)\s*(?:\d+|[IVXLCDM]+)?\s*[:–—-]\s*/i, "")
     .replace(/:\s*$/, "")
     .trim();
 }
 
 // ============================================================================
-// STAGE 1 & 2: PREPROCESSING & PDF LINE REFLOW
+// STAGE 1 & 2: PRE-SPLITTING INLINE HEADERS & SAFE PDF LINE REFLOW
 // ============================================================================
 
+/**
+ * Splits lines where mobile PDF viewers or DOU two-column layouts merged:
+ * 1) Area headers (`CONHECIMENTOS BÁSICOS`, `CONHECIMENTOS ESPECÍFICOS`, etc.) with following text
+ * 2) Multiple `SUBJECT: 1 ...` blocks into the same paragraph (e.g. `... 5.2 Concordância. NOÇÕES DE INFORMÁTICA: 1 ...`)
+ */
+function preSplitStructuralBoundaries(normalizedText: string): string {
+  const areaInlineRegex = new RegExp(
+    `(?:^|(?<=[.;!?\\n]|\\s{2,}))\\s*(${AREA_ORDER_PREFIX}CONHECIMENTOS\\s+${AREA_CORE_TYPES}(?:\\s*\\([^)]{1,60}\\))?)\\s*(?:[:–—-]\\s*|(?=\\s+[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ0-9]))`,
+    "g"
+  );
+
+  // 1. Put inline UPPERCASE "CONHECIMENTOS BÁSICOS / ESPECÍFICOS / GERAIS" onto its own line
+  let text = normalizedText.replace(areaInlineRegex, (fullMatch, areaHeader: string) => {
+    // Only split inline if CONHECIMENTOS is uppercase (prevents splitting lowercase prose "conhecimentos gerais")
+    if (!/CONHECIMENTOS/.test(areaHeader)) return fullMatch;
+    return `\n${areaHeader.trim()}\n`;
+  });
+
+  // 2. Split mid-line inline subjects after sentence endings:
+  // e.g. "... nominal. NOÇÕES DE INFORMÁTICA: 1 Conceito..." or "... CF/88. 14.2.1.2 DIREITO PENAL: 1 Aplicação..."
+  const outLines: string[] = [];
+  for (const rawLine of text.split("\n")) {
+    if (rawLine.length < 45 || !rawLine.includes(":")) {
+      outLines.push(rawLine);
+      continue;
+    }
+
+    // Look for `[.;)]\s+` followed by an ALL-CAPS (or numbered ALL-CAPS) subject candidate + `:`
+    const midSubjectRegex =
+      /([.;)])\s+((?:(?:\d{1,2}(?:\.\d{1,2}){0,4}|[IVXLCDM]{1,5})\s*[.)\-–—]\s*)?[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ][A-ZÁÀÂÃÉÊÍÓÔÕÚÇ0-9\s,/()\-–—çãõáéíóúâêôà]{2,80}):\s+(?=\S)/g;
+
+    let lastCut = 0;
+    let match: RegExpExecArray | null;
+
+    while ((match = midSubjectRegex.exec(rawLine)) !== null) {
+      const punctIdx = match.index;
+      if (countUnclosedParens(rawLine.slice(0, punctIdx + 1)) > 0) continue;
+
+      const candidateSubj = match[2].trim();
+      const afterColonIdx = match.index + match[0].length;
+      const previewRest = rawLine.slice(afterColonIdx, afterColonIdx + 140).trim();
+
+      if (NON_SUBJECT_PREFIXES.test(candidateSubj)) continue;
+      const { rest: unprefixed } = stripLeadingOrderPrefix(candidateSubj);
+      const wordCount = unprefixed.split(/\s+/).filter(Boolean).length;
+      if (wordCount > 11 || !isAllCapsText(unprefixed)) continue;
+
+      // Accept mid-line subject split if it's a known subject OR its syllabus starts at item 1
+      if (matchesKnownSubject(candidateSubj) || startsWithTopicOne(previewRest)) {
+        const beforeChunk = rawLine.slice(lastCut, punctIdx + 1).trim();
+        if (beforeChunk) outLines.push(beforeChunk);
+        lastCut = punctIdx + 1;
+      }
+    }
+
+    const remaining = rawLine.slice(lastCut).trim();
+    if (remaining) outLines.push(remaining);
+  }
+
+  return outLines.join("\n");
+}
+
 function preprocessLines(rawText: string): RawLine[] {
-  const normalized = normalizeUnicode(rawText);
+  const normalized = preSplitStructuralBoundaries(normalizeUnicode(rawText));
   const rawSplit = normalized.split("\n");
 
   const lines: RawLine[] = [];
@@ -517,7 +810,8 @@ function preprocessLines(rawText: string): RawLine[] {
       sawBlank = true;
       continue;
     }
-    if (isNoiseLine(trimmed)) {
+    if (isNoiseLine(trimmed) || isCargoHeaderOnly(trimmed)) {
+      sawBlank = true;
       continue;
     }
     const indent = raw.length - raw.trimStart().length;
@@ -529,34 +823,41 @@ function preprocessLines(rawText: string): RawLine[] {
     sawBlank = false;
   }
 
-  // Pass 2: Reflow PDF soft-wrapped lines while preserving structural boundaries
+  // Pass 2: Safe PDF soft-wrap reflow while preserving all Area, Subject, and Topic boundaries
   const reflowed: RawLine[] = [];
+  let simState: ParserContextState = { insideMateria: false, materiaNumDepth: null };
+
   for (let i = 0; i < lines.length; i++) {
     const curr = { ...lines[i] };
+
+    if (isAreaHeader(curr.text)) {
+      reflowed.push(curr);
+      simState = { insideMateria: false, materiaNumDepth: null };
+      continue;
+    }
+
+    const currInline = tryExtractInlineSubject(curr.text);
+    if (currInline) {
+      simState = { insideMateria: true, materiaNumDepth: currInline.numDepth };
+    } else {
+      const currStandalone = isStandaloneSubjectHeader(lines, i, simState);
+      if (currStandalone.isSubject) {
+        reflowed.push(curr);
+        simState = { insideMateria: true, materiaNumDepth: currStandalone.numDepth };
+        continue;
+      }
+      simState = { ...simState, insideMateria: true };
+    }
 
     while (i + 1 < lines.length) {
       const next = lines[i + 1];
       if (next.blankBefore) break;
-
-      // Never merge into or across Area headers or obvious inline Subject headers
-      if (isAreaHeader(curr.text) || isAreaHeader(next.text)) break;
+      if (isAreaHeader(next.text)) break;
       if (tryExtractInlineSubject(next.text)) break;
-
-      // Never merge if curr itself is a standalone subject header
-      if (
-        !tryExtractInlineSubject(curr.text) &&
-        isStandaloneSubjectHeader(lines, i, reflowed.length > 0)
-      ) {
-        break;
-      }
-
-      // Never merge if next starts with a structural marker (number, bullet, letter list, roman, legal division, markdown)
       if (startsWithStructuralMarker(next.text)) break;
+      if (isStandaloneSubjectHeader(lines, i + 1, simState).isSubject) break;
 
-      // Never merge if next is a standalone subject header
-      if (isStandaloneSubjectHeader(lines, i + 1, true)) break;
-
-      // Check hyphenated word break: "administra-\nção"
+      // 1. Hyphenated word break: "administra-\nção"
       const hyphenMatch = curr.text.match(/([a-záàâãéêíóôõúç]{2,})-$/i);
       if (hyphenMatch && /^[a-záàâãéêíóôõúç]/.test(next.text)) {
         const prefixWord = hyphenMatch[1].toLowerCase();
@@ -569,40 +870,38 @@ function preprocessLines(rawText: string): RawLine[] {
         continue;
       }
 
-      // If next has deeper indentation (not just a small hanging indent) and curr doesn't look broken mid-sentence, keep separate
       const nextStartsLower = /^[a-záàâãéêíóôõúç]/.test(next.text);
       const currUnclosedParen = countUnclosedParens(curr.text) > 0;
-      const currEndsDanglingNumber = /(?:^|[.;:!?\)\]]\s+)\d{1,2}(?:\.\d{1,2}){0,3}\.?$/.test(curr.text);
-      const currEndsCommaOrConnector =
-        /[,\/\-–—:]$/.test(curr.text) ||
+      const currEndsDanglingNumber = /(?:^|[.;:!?\)\]]\s+)\d{1,2}(?:\.\d{1,2}){0,4}\.?$/.test(curr.text);
+      const currEndsConnector =
+        /[,\/\-–—]$/.test(curr.text) ||
         (() => {
           const lastWord = curr.text.split(/\s+/).pop()?.toLowerCase().replace(/^[(["“']+/, "") || "";
           return DANGLING_END_WORDS.has(lastWord);
         })();
       const currEndsSentence = /[.;!?]$/.test(curr.text);
 
-      // Should we join?
       let shouldJoin = false;
 
       if (currEndsDanglingNumber) {
-        // PDF line break right after a topic number (e.g. "... 1.2\nElementos." or "... 3\nAgentes")
         shouldJoin = true;
       } else if (nextStartsLower) {
-        // Lowercase continuation almost always means PDF line wrap (unless it's indented bulletless sub-item after a colon)
         if (!curr.text.endsWith(":") || next.indent <= curr.indent + 1) {
           shouldJoin = true;
         }
       } else if (currUnclosedParen) {
         shouldJoin = true;
-      } else if (currEndsCommaOrConnector && !curr.text.endsWith(":")) {
+      } else if (currEndsConnector) {
         shouldJoin = true;
       } else if (
+        // Wrapped PDF paragraph line ending before a Capitalized proper noun (only when paragraph clearly uses punctuation/numbering)
         !currEndsSentence &&
-        curr.text.length >= 55 &&
-        /[.;]$/.test(next.text) &&
-        next.indent <= curr.indent + 4
+        !curr.text.endsWith(":") &&
+        !isAllCapsText(curr.text) &&
+        curr.text.length >= 62 &&
+        (/[.;]\s+/.test(curr.text) || currInline !== null) &&
+        /[.;]$/.test(next.text)
       ) {
-        // Long unwrapped line in a punctuated PDF followed by its sentence completion
         shouldJoin = true;
       }
 
@@ -622,14 +921,13 @@ function startsWithStructuralMarker(text: string): boolean {
   const t = text.trim();
   if (/^#{1,6}\s+/.test(t)) return true;
   if (/^[-•*▪▸►➢➤✓✔–—]\s+/.test(t)) return true;
-  if (/^\d{1,2}(?:\.\d{1,2}){0,3}(?:\s*[.)\-–—]\s*|\s+)(?=[A-ZÁÀÂÃÉÊÍÓÔÕÚÇa-z0-9("“'\[])/.test(t)) {
-    // Reject dates/laws at start of line like "14.133/2021" or "8.112/1990" or "1988 e"
-    if (/^\d+\.\d{3}\/\d{2,4}/.test(t)) return false;
-    if (/^\d{1,2}[ºª°]/.test(t)) return false;
+  if (/^\d{1,3}(?:\.\d{1,2}){0,4}(?:\s*[.)\-–—]+\s*|\s+)(?=[A-ZÁÀÂÃÉÊÍÓÔÕÚÇa-z0-9("“'\[])/.test(t)) {
+    if (/^\d{1,3}\.\d{3}\b/.test(t)) return false;
+    if (/^\d{1,3}[ºª°]/.test(t)) return false;
     return true;
   }
   if (/^(?:[a-z]\)|\([a-z]\))\s+/i.test(t)) return true;
-  if (/^[IVXLCDM]{1,5}\s*[.)\-–—]\s+/.test(t)) return true;
+  if (/^[IVXLCDM]{1,5}\s*[.)\-–—]+\s+/.test(t)) return true;
   if (/^(?:t[íi]tulo|cap[íi]tulo|se[çc][ãa]o|subse[çc][ãa]o|livro|parte\s+(?:geral|especial|[ivxlcdm\d]))\b/i.test(t)) {
     return true;
   }
@@ -643,32 +941,39 @@ function startsWithStructuralMarker(text: string): boolean {
 interface InlineMarker {
   index: number;
   parts: number[];
+  strongBoundary: boolean;
+  hasExplicitPunct: boolean;
 }
 
 function getPreviousWordBefore(text: string, pos: number): string {
   const before = text.slice(0, pos).trimEnd();
-  // Strip trailing punctuation to inspect the word right before it
-  const m = before.match(/([A-Za-zÁÀÂÃÉÊÍÓÔÕÚÇáàâãéêíóôõúç§$º°.\-]+)[.;:!?\)\]]*$/);
+  const m = before.match(/([A-Za-zÁÀÂÃÉÊÍÓÔÕÚÇáàâãéêíóôõúç§$º°.\-]+)[.,;:!?\)\]/\-–—]*$/);
   if (!m) return "";
   return m[1].toLowerCase().replace(/\.+$/, "");
 }
 
-function isPlausibleSequenceStep(prev: number[] | null, curr: number[]): boolean {
-  // Reject huge numbers (years, law numbers like 14.133 -> 133)
-  if (curr.some((n) => n < 1 || n > 80)) return false;
+function isPlausibleSequenceStep(
+  prev: number[] | null,
+  curr: number[],
+  strictUnpunctuated = false
+): boolean {
+  if (curr.length === 0) return false;
+  // Single-level topic numbers can go up to 200; sub-levels up to 99; never years 1900-2100
+  if (curr[0] < 1 || curr[0] > 200) return false;
+  if (curr.slice(1).some((n) => n < 1 || n > 99)) return false;
 
   if (!prev) {
-    // First item in a paragraph: normally starts at 1, or single-depth number <= 40, or X.1
     if (curr[0] === 1) return true;
-    if (curr.length === 1 && curr[0] <= 40) return true;
+    if (!strictUnpunctuated && curr.length === 1 && curr[0] <= 50) return true;
     if (curr.length >= 2 && curr[curr.length - 1] <= 5) return true;
     return false;
   }
 
   const prevLen = prev.length;
   const currLen = curr.length;
+  const maxJump = strictUnpunctuated ? 1 : 6;
 
-  // Same depth: e.g. [4] -> [5], or [4, 1] -> [4, 2]
+  // Same depth: e.g. [4] -> [5], or [4, 1] -> [4, 2], or [14, 2, 1, 1] -> [14, 2, 1, 2]
   if (currLen === prevLen) {
     let samePrefix = true;
     for (let i = 0; i < currLen - 1; i++) {
@@ -679,11 +984,19 @@ function isPlausibleSequenceStep(prev: number[] | null, curr: number[]): boolean
     }
     if (samePrefix) {
       const diff = curr[currLen - 1] - prev[prevLen - 1];
-      return diff >= 1 && diff <= 6;
+      return diff >= 1 && diff <= maxJump;
     }
-    // Jump to next parent's first child: [4, 2] -> [5, 1]
-    if (currLen >= 2 && curr[currLen - 2] === prev[prevLen - 2] + 1 && curr[currLen - 1] === 1) {
-      return true;
+    // Jump to next parent's first child: [1, 2] -> [2, 1]
+    if (currLen >= 2 && curr[currLen - 1] === 1) {
+      for (let prefixIdx = currLen - 2; prefixIdx >= 0; prefixIdx--) {
+        if (
+          curr[prefixIdx] === prev[prefixIdx] + 1 &&
+          curr.slice(0, prefixIdx).every((v, k) => v === prev[k]) &&
+          curr.slice(prefixIdx + 1).every((v) => v === 1)
+        ) {
+          return true;
+        }
+      }
     }
     return false;
   }
@@ -693,7 +1006,7 @@ function isPlausibleSequenceStep(prev: number[] | null, curr: number[]): boolean
     for (let i = 0; i < prevLen; i++) {
       if (curr[i] !== prev[i]) return false;
     }
-    return curr[currLen - 1] >= 1 && curr[currLen - 1] <= 5;
+    return curr[currLen - 1] >= 1 && curr[currLen - 1] <= (strictUnpunctuated ? 2 : 5);
   }
 
   // Popping up to shallower depth: [4, 2] -> [5] or [4, 1, 2] -> [4, 2] or [5]
@@ -702,16 +1015,19 @@ function isPlausibleSequenceStep(prev: number[] | null, curr: number[]): boolean
       if (curr[i] !== prev[i]) return false;
     }
     const diff = curr[currLen - 1] - prev[currLen - 1];
-    return diff >= 1 && diff <= 6;
+    return diff >= 1 && diff <= maxJump;
   }
 
   return false;
 }
 
 /**
- * Splits a single line/paragraph containing inline numbered items (Cebraspe style):
- * "1 Compreensão... 2 Reconhecimento... 4.1 Emprego... 4.2 Tempos..."
- * while strictly protecting law numbers (Lei nº 14.133/2021), articles (art. 5º), software versions, etc.
+ * Splits a line/paragraph containing inline numbered items:
+ * - Cebraspe: "1 Compreensão... 2 Reconhecimento... 4.1 Emprego..."
+ * - Cesgranrio/IBFC/AOCP: "1 - Compreensão... 2 - Argumentação... 03 - Ortografia..."
+ * - Lowercase numbered clauses: "1. números inteiros; 2. razão e proporção; 3. porcentagem."
+ * - Unpunctuated inline lists: "1 Compreensão de textos 2 Tipologia textual 3 Ortografia"
+ * While strictly protecting law numbers (Lei nº 14.133/2021, 8.112/1990), articles (art. 5º), and versions (Windows 10).
  */
 function splitInlineNumberedParagraph(
   line: string,
@@ -719,8 +1035,8 @@ function splitInlineNumberedParagraph(
 ): { segments: string[]; lastParts: number[] | null } {
   const candidates: InlineMarker[] = [];
 
-  // Match numbers at start of string OR preceded by sentence punctuation + whitespace
-  const regex = /(?:^|(?<=[.;:!?\)\]]\s+))(\d{1,2}(?:\.\d{1,2}){0,3})(?=[.)\-–—]|\s+)/g;
+  // Match number tokens at start of string, after sentence punctuation (even with 0 spaces after letter+dot), or after whitespace
+  const regex = /(?:^|(?<=[.;:!?\)\]]\s*)|(?<=[\s,\/]))(\d{1,3}(?:\.\d{1,3}){0,4})(?=\s*[.)\-–—]|\s+)/g;
   let match: RegExpExecArray | null;
 
   while ((match = regex.exec(line)) !== null) {
@@ -729,44 +1045,71 @@ function splitInlineNumberedParagraph(
     const afterNumIdx = startIdx + numStr.length;
     const afterText = line.slice(afterNumIdx);
 
-    // Reject if immediately followed by /year (14.133/2021), ordinal (1º, 1.º), %, comma, or digit
-    if (/^(?:\/\d|\.\s*[ºª°]|[ºª°%,])/.test(afterText)) continue;
+    // Reject thousands-separated numbers like "8.112", "14.133", "1.171" (dot followed by exact 3 digits)
+    if (/\.\d{3}(?!\d)/.test(numStr)) continue;
 
-    // Must be followed by optional separator (., ), -, –) + whitespace + valid content start
-    const sepMatch = afterText.match(/^(?:[.)\-–—]\s*|\s+)(.*)$/);
+    // Reject if immediately followed by /year (14.133/2021), ordinal (1º, 1.º, 1ª), %, comma, or digit
+    if (/^(?:\/\d|\.\s*[ºª°]|[ºª°%,\d])/.test(afterText)) continue;
+
+    // If startIdx > 0 and immediately preceded by a digit or slash (e.g. inside "8.112/1990" after "."), reject!
+    if (startIdx > 0 && /[\d\/]/.test(line[startIdx - 1])) continue;
+
+    // Consume full separator after number (e.g. ". ", " - ", ". - ", ") ", or " ")
+    const sepMatch = afterText.match(/^((?:\s*[.)\-–—]+)+\s*|\s+)(.*)$/);
     if (!sepMatch) continue;
-    const contentAfter = sepMatch[1];
+    const rawSep = sepMatch[1];
+    const contentAfter = sepMatch[2];
     if (!contentAfter) continue;
 
-    // Reject "1 a 10", "5 e 6", "10 de maio", "2020 a 2024"
-    if (/^(?:a\s+\d|e\s+\d|ou\s+\d|ao\s+\d|até\s+\d|de\s+(?:janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro))/i.test(contentAfter)) {
+    const hasExplicitPunct = /[.)\-–—]/.test(rawSep);
+    const isDotted = numStr.includes(".");
+
+    // Reject ranges and dates like "1 a 10", "5 e 6", "10 de maio"
+    if (
+      /^(?:a\s+\d|e\s+\d|ou\s+\d|ao\s+\d|até\s+\d|de\s+(?:janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|\d{4}))/i.test(
+        contentAfter
+      )
+    ) {
       continue;
     }
 
-    // For inline splits (not at start of line), check surrounding context carefully
+    let strongBoundary = true;
+
     if (startIdx > 0) {
-      // Must not be inside unclosed parentheses!
+      // Must not be inside unclosed parentheses/brackets
       if (countUnclosedParens(line.slice(0, startIdx)) > 0) continue;
 
-      // Must not be preceded by a dot-terminated abbreviation (art. 5º, n. 8.112, cap. 2)
       const beforeTrimmed = line.slice(0, startIdx).trimEnd();
-      if (beforeTrimmed.endsWith(".")) {
-        const prevWord = getPreviousWordBefore(line, startIdx);
-        if (DOT_ABBR_BEFORE_NUMBER.has(prevWord)) continue;
-      }
+      const lastCharBefore = beforeTrimmed[beforeTrimmed.length - 1] || "";
+      strongBoundary = /[.;:!?\)\]]/.test(lastCharBefore);
 
-      // Inline top-level numbers should start a capitalized phrase (or quote/paren)
-      const isDotted = numStr.includes(".");
-      if (!isDotted && !/^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ("“'\[]/.test(contentAfter)) {
-        continue;
-      }
-      if (isDotted && !/^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇa-záàâãéêíóôõúç("“'\[]/.test(contentAfter)) {
-        continue;
+      const prevWord = getPreviousWordBefore(line, startIdx);
+
+      if (strongBoundary) {
+        // Must not be preceded by a dot-terminated abbreviation (art. 5, n. 8, cap. 2)
+        if (lastCharBefore === "." && DOT_ABBR_BEFORE_NUMBER.has(prevWord)) continue;
+
+        // If single integer with NO explicit punctuation after it ("2 Compreensão"), require Uppercase start
+        if (!isDotted && !hasExplicitPunct && !/^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ("“'\[]/.test(contentAfter)) {
+          continue;
+        }
+        // With explicit punctuation ("2. razão", "2 - emprego") or dotted ("2.1 emprego"), allow letters/quotes/parens
+        if (!/^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇa-záàâãéêíóôõúç("“'\[]/.test(contentAfter)) {
+          continue;
+        }
+      } else {
+        // Weak boundary (no period/semicolon before the number, e.g. "1 Compreensão de textos 2 Tipologia textual")
+        if (INLINE_NUMBER_BLOCKERS.has(prevWord)) continue;
+
+        // Require Uppercase start (unless dotted like "4.1 " or explicit punct after comma ", 2. ")
+        if (!isDotted && !(lastCharBefore === "," && hasExplicitPunct)) {
+          if (!/^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ("“'\[]/.test(contentAfter)) continue;
+        }
       }
     }
 
     const parts = numStr.split(".").map(Number);
-    candidates.push({ index: startIdx, parts });
+    candidates.push({ index: startIdx, parts, strongBoundary, hasExplicitPunct });
   }
 
   if (candidates.length === 0) {
@@ -780,25 +1123,23 @@ function splitInlineNumberedParagraph(
   for (let i = 0; i < candidates.length; i++) {
     const cand = candidates[i];
     if (cand.index === 0) {
-      // Starting marker on the line: accept if reasonable (either continues sequence or starts a fresh sequence at 1)
       if (
         !currentPrev ||
-        isPlausibleSequenceStep(currentPrev, cand.parts) ||
+        isPlausibleSequenceStep(currentPrev, cand.parts, false) ||
         cand.parts[0] === 1
       ) {
         accepted.push(cand);
         currentPrev = cand.parts;
       }
-    } else if (isPlausibleSequenceStep(currentPrev, cand.parts)) {
+    } else if (isPlausibleSequenceStep(currentPrev, cand.parts, !cand.strongBoundary)) {
       accepted.push(cand);
       currentPrev = cand.parts;
     } else if (
-      // Allow starting sequence at index > 0 ONLY if we haven't seen any number yet and it starts at 1 (e.g. intro text before "1 ...")
+      // Allow starting a fresh sequence at 1 mid-line if followed by 2 or 1.1
       !currentPrev &&
-      cand.parts.length === 1 &&
       cand.parts[0] === 1 &&
       i + 1 < candidates.length &&
-      isPlausibleSequenceStep(cand.parts, candidates[i + 1].parts)
+      isPlausibleSequenceStep(cand.parts, candidates[i + 1].parts, !candidates[i + 1].strongBoundary)
     ) {
       accepted.push(cand);
       currentPrev = cand.parts;
@@ -809,8 +1150,7 @@ function splitInlineNumberedParagraph(
     if (accepted.length === 1 && accepted[0].index > 0) {
       const before = line.slice(0, accepted[0].index).trim();
       const after = line.slice(accepted[0].index).trim();
-      const segs = [before, after].filter(Boolean);
-      return { segments: segs, lastParts: currentPrev };
+      return { segments: [before, after].filter(Boolean), lastParts: currentPrev };
     }
     return { segments: [line], lastParts: currentPrev };
   }
@@ -856,8 +1196,42 @@ function splitBySemicolonRespectingParens(text: string): string[] {
 }
 
 /**
- * Splits unnumbered prose by sentences (`. `) while protecting abbreviations,
- * decimal/law numbers, and parentheticals.
+ * Splits a colon-tail enumeration by commas `,`, respecting parentheses and protecting legal dates/modifiers
+ * (e.g. "Lei nº 14.133, de 1º de abril de 2021, princípios, modalidades" -> keeps law date intact, splits list items!).
+ */
+function splitColonListByCommas(tail: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+
+  for (let i = 0; i < tail.length; i++) {
+    const ch = tail[i];
+    if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
+    else if (ch === "," && depth === 0) {
+      const afterComma = tail.slice(i + 1).trimStart();
+      // Protect legal dates, qualifiers, and non-list appositives
+      if (
+        /^(?:de\s+\d|e\s+(?:suas\s+)?altera[çc][õo]es|alterad[ao]|atualizad[ao]|regulamentad[ao]|com\s+(?:as\s+)?altera[çc][õo]es|conforme\b|nos\s+termos\b|inclusive\b|exceto\b|bem\s+como\b|tais\s+como\b|especialmente\b|em\s+especial\b|que\s+(?:disp[õo]e|institui|regulamenta|trata|altera)\b|n[º°.]|art\.?|arts\.?|inciso\b|§)/i.test(
+          afterComma
+        )
+      ) {
+        continue;
+      }
+
+      const piece = tail.slice(start, i).trim();
+      if (piece) parts.push(piece);
+      start = i + 1;
+    }
+  }
+
+  const last = tail.slice(start).trim();
+  if (last) parts.push(last);
+  return parts;
+}
+
+/**
+ * Splits prose by sentences (`. `) while protecting abbreviations, law numbers, and parentheticals.
  */
 function splitBySentencesRespectingAbbr(text: string): string[] {
   const parts: string[] = [];
@@ -876,20 +1250,19 @@ function splitBySentencesRespectingAbbr(text: string): string[] {
     }
 
     if (ch === "." && depth === 0) {
-      // Must be followed by whitespace + Uppercase letter
       const rest = text.slice(i + 1);
       const nextMatch = rest.match(/^\s+([A-ZÁÀÂÃÉÊÍÓÔÕÚÇ])/);
       if (!nextMatch) continue;
 
-      // Check word immediately before the dot
       const before = text.slice(start, i);
+      const trimmedBefore = before.trim();
       const wordMatch = before.match(/([A-Za-zÁÀÂÃÉÊÍÓÔÕÚÇáàâãéêíóôõúç0-9ºª°]+)$/);
       if (wordMatch) {
         const prevToken = wordMatch[1].toLowerCase();
-        // Skip abbreviations, single letters, and numbers (like "1." or "art.")
+        const isLeadingItemNumber = /^\d{1,3}(?:\.\d{1,2})*$/.test(trimmedBefore);
         if (
           ABBREVIATIONS.has(prevToken) ||
-          /^\d+$/.test(prevToken) ||
+          isLeadingItemNumber ||
           (prevToken.length === 1 && /[a-z]/.test(prevToken))
         ) {
           continue;
@@ -919,14 +1292,12 @@ function trySplitInlineLettered(text: string): { prefix: string | null; items: s
 
   while ((m = regex.exec(text)) !== null) {
     const letter = (m[1] || m[2]).toLowerCase();
-    // Avoid matching inside parentheses unless the marker itself is "(a)"
     if (!m[1] && countUnclosedParens(text.slice(0, m.index)) > 0) continue;
     matches.push({ index: m.index, letter });
   }
 
   if (matches.length < 2) return null;
 
-  // Verify sequential starting at 'a'
   const seq: { index: number; letter: string }[] = [];
   let expectedCode = "a".charCodeAt(0);
   for (const item of matches) {
@@ -951,7 +1322,7 @@ function trySplitInlineLettered(text: string): { prefix: string | null; items: s
 }
 
 // ============================================================================
-// STAGE 5: CLASSIFYING ITEMS AND BUILDING THE TREE
+// STAGE 5: CLASSIFYING ITEMS AND BUILDING THE TREE (TOPICOS -> SUBTOPICOS)
 // ============================================================================
 
 type ItemKind = "numbered" | "legal" | "roman" | "letter" | "bullet" | "plain";
@@ -961,21 +1332,27 @@ interface ParsedItem {
   text: string;
   indent: number;
   numParts?: number[];
-  legalRank?: number; // 1 = livro/parte, 2 = título, 3 = capítulo, 4 = seção, 5 = subseção
+  legalRank?: number;
 }
 
 function classifyItem(rawText: string, indent: number): ParsedItem {
   const text = cleanSpaces(rawText);
 
-  // 1. Numbered: "1 ...", "1. ...", "4.1 ...", "4.1.1 ..."
-  const numMatch = text.match(/^(\d{1,2}(?:\.\d{1,2}){0,3})(?:\s*[.)\-–—]\s*|\s+)(.+)$/);
+  // 1. Numbered: "1 ...", "01. ...", "1 - ...", "4.1 ...", "14.2.1.1 ..."
+  const numMatch = text.match(/^(\d{1,3}(?:\.\d{1,2}){0,4})(?:(?:\s*[.)\-–—]+)+\s*|\s+)(.+)$/);
   if (numMatch) {
     const parts = numMatch[1].split(".").map(Number);
     const rest = numMatch[2];
     const isLawOrOrdinal =
       /^(?:\/\d|[ºª°%])/.test(text.slice(numMatch[1].length)) ||
-      /^\d+\.\d{3}\//.test(text);
-    if (!isLawOrOrdinal && parts.every((n) => n >= 1 && n <= 80) && rest.trim().length > 0) {
+      /^\d{1,3}\.\d{3}\b/.test(text);
+    if (
+      !isLawOrOrdinal &&
+      parts[0] >= 1 &&
+      parts[0] <= 200 &&
+      parts.slice(1).every((n) => n >= 1 && n <= 99) &&
+      rest.trim().length > 0
+    ) {
       return { kind: "numbered", text, indent, numParts: parts };
     }
   }
@@ -1004,7 +1381,7 @@ function classifyItem(rawText: string, indent: number): ParsedItem {
   }
 
   // 4. Roman numeral item: "I - ...", "II. ...", "III) ..."
-  const romanMatch = strippedBullet.match(/^([IVXLCDM]{1,5})\s*[.)\-–—]\s+(.+)$/);
+  const romanMatch = strippedBullet.match(/^([IVXLCDM]{1,5})\s*[.)\-–—]+\s+(.+)$/);
   if (
     romanMatch &&
     /^(?:M{0,3})(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$/.test(romanMatch[1])
@@ -1026,6 +1403,17 @@ function capitalizeFirst(str: string): string {
   return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
+function findTopLevelColon(str: string): number {
+  let depth = 0;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
+    else if (ch === ":" && depth === 0) return i;
+  }
+  return -1;
+}
+
 function createTopico(titulo: string): Topico {
   return {
     id: uuidv4(),
@@ -1045,6 +1433,115 @@ function createSubtopico(titulo: string): Subtopico {
     data_estudo: null,
     revisoes_agendadas: [],
   };
+}
+
+/**
+ * Enriches a leaf Topico (one without explicit 1.1 / a) / bullet subtopicos) by extracting
+ * clean Subtopicos from:
+ * 1) `Tópico: item 1; item 2; item 3` (colon + semicolons)
+ * 2) `Tópico: item 1, item 2, item 3 e item 4` (colon + commas, protecting law dates)
+ * 3) Multi-sentence or multi-semicolon numbered topics (FCC / Cebraspe / FGV style:
+ *    `2. Direitos fundamentais. Direitos individuais. Direitos sociais. Nacionalidade.`)
+ */
+function enrichTopicoWithSubtopicos(
+  topico: Topico,
+  isNumberedTopico: boolean,
+  options: Required<EditalParseOptions>
+): void {
+  if (topico.subtopicos.length > 0) return;
+
+  const text = topico.titulo;
+
+  // Case 1: Topic contains a top-level colon `Heading: details...`
+  const colonIdx = findTopLevelColon(text);
+  if (options.splitBySemicolon && colonIdx >= 3 && colonIdx <= 115) {
+    const head = text.slice(0, colonIdx).trim();
+    const tail = text.slice(colonIdx + 1).trim();
+
+    if (
+      tail.length >= 5 &&
+      !/^(?:obs\.?|observa[çc][ãa]o|nota|ex\.?|exemplo)$/i.test(head) &&
+      !/^(?:t[íi]tulo|cap[íi]tulo|se[çc][ãa]o|livro)\s+[ivxlcdm\d]+$/i.test(head)
+    ) {
+      // First split tail by sentences if numbered topic has multiple sentences after colon, then by `;` or `,`
+      const subCandidates: string[] = [];
+
+      if (tail.includes(";")) {
+        const semiParts = splitBySemicolonRespectingParens(tail);
+        for (const sp of semiParts) {
+          const cleaned = capitalizeFirst(sp.replace(/[.;]+$/, "").trim());
+          if (cleaned) subCandidates.push(cleaned);
+        }
+      } else {
+        // Check if tail has multiple sentences AND/OR comma list
+        const sentences = options.splitSentencesWhenUnnumbered
+          ? splitBySentencesRespectingAbbr(tail)
+          : [tail];
+
+        if (sentences.length >= 2) {
+          // Check if first sentence itself is a comma list
+          const firstCommaParts = splitColonListByCommas(sentences[0]);
+          if (firstCommaParts.length >= 2 && firstCommaParts.every((p) => p.length >= 2)) {
+            for (const cp of firstCommaParts) {
+              const cleaned = capitalizeFirst(cp.replace(/[.;]+$/, "").trim());
+              if (cleaned) subCandidates.push(cleaned);
+            }
+          } else {
+            subCandidates.push(capitalizeFirst(sentences[0].replace(/[.;]+$/, "").trim()));
+          }
+          for (let sIdx = 1; sIdx < sentences.length; sIdx++) {
+            const cleaned = capitalizeFirst(sentences[sIdx].replace(/[.;]+$/, "").trim());
+            if (cleaned) subCandidates.push(cleaned);
+          }
+        } else {
+          const commaParts = splitColonListByCommas(tail);
+          if (commaParts.length >= 2 && commaParts.every((p) => p.length >= 3 && p.length <= 150)) {
+            for (const cp of commaParts) {
+              const cleaned = capitalizeFirst(cp.replace(/[.;]+$/, "").trim());
+              if (cleaned) subCandidates.push(cleaned);
+            }
+          }
+        }
+      }
+
+      if (subCandidates.length >= 2) {
+        topico.titulo = head;
+        topico.subtopicos = subCandidates.map((s) => createSubtopico(s));
+        return;
+      }
+    }
+  }
+
+  // Case 2: Numbered topic WITHOUT colon that contains multiple `;` clauses or multiple `. ` sentences
+  // e.g. "2. Direitos e garantias fundamentais. Direitos individuais e coletivos. Direitos sociais."
+  // or   "3. Razões e proporções; divisão proporcional; regra de três simples e composta; porcentagem."
+  if (isNumberedTopico) {
+    if (options.splitBySemicolon && text.includes(";")) {
+      const semiParts = splitBySemicolonRespectingParens(text);
+      if (semiParts.length >= 2 && semiParts[0].length <= 130) {
+        topico.titulo = semiParts[0].replace(/[;]+$/, "").trim();
+        topico.subtopicos = semiParts
+          .slice(1)
+          .map((p) => capitalizeFirst(p.replace(/[.;]+$/, "").trim()))
+          .filter(Boolean)
+          .map((s) => createSubtopico(s));
+        return;
+      }
+    }
+
+    if (options.splitSentencesWhenUnnumbered) {
+      const sentences = splitBySentencesRespectingAbbr(text);
+      if (sentences.length >= 2 && sentences[0].length <= 135) {
+        topico.titulo = sentences[0];
+        topico.subtopicos = sentences
+          .slice(1)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((s) => createSubtopico(s));
+        return;
+      }
+    }
+  }
 }
 
 function buildTopicsForMateria(
@@ -1075,19 +1572,16 @@ function buildTopicsForMateria(
     ? Math.min(...numberedItems.map((it) => it.numParts!.length))
     : 1;
 
-  // Check legal items minimum rank (used when no numbered items exist)
   const legalItems = expandedItems.filter((it) => it.kind === "legal");
   const minLegalRank =
     legalItems.length > 0 ? Math.min(...legalItems.map((it) => it.legalRank ?? 2)) : 2;
 
-  // Determine base indentation for non-numbered bullet/plain lists
   const baseIndent =
     expandedItems.length > 0 ? Math.min(...expandedItems.map((it) => it.indent)) : 0;
 
-  // Step 3: For unnumbered blocks, apply semicolon / sentence splitting when appropriate
+  // Step 3: Expand inline lettered lists, unnumbered semicolon lists, and unnumbered sentence paragraphs
   const finalStream: ParsedItem[] = [];
   for (const item of expandedItems) {
-    // Check inline lettered lists like "1. Requisitos: a) competência; b) finalidade; c) forma."
     const inlineLetters = trySplitInlineLettered(item.text);
     if (inlineLetters && inlineLetters.items.length >= 2) {
       if (inlineLetters.prefix) {
@@ -1099,7 +1593,7 @@ function buildTopicsForMateria(
       continue;
     }
 
-    // If unnumbered plain/bullet text has semicolons -> split into discrete items
+    // Unnumbered plain/bullet text with semicolons
     if (
       options.splitBySemicolon &&
       (item.kind === "plain" || item.kind === "bullet") &&
@@ -1107,49 +1601,40 @@ function buildTopicsForMateria(
     ) {
       const semiParts = splitBySemicolonRespectingParens(item.text);
       if (semiParts.length >= 2) {
-        // Check if the first piece has a topic header prefix before ":" (e.g. "Direito Penal: aplicação da lei; do crime")
-        const firstColon = semiParts[0].indexOf(":");
+        // If this line is `Topic Heading: sub 1; sub 2; sub 3` (where the colon belongs to this topic,
+        // and there are multiple lines in the Matéria), keep it as one Topic so Step 5 turns `sub 1..N` into Subtópicos!
+        const firstColon = findTopLevelColon(semiParts[0]);
+        const restHaveOwnColons = semiParts.slice(1).some((p) => findTopLevelColon(p) > 2);
         if (
           !hasNumbered &&
-          firstColon > 3 &&
-          firstColon <= 65 &&
-          semiParts[0].slice(firstColon + 1).trim().length >= 5 &&
-          !/^lei\s+n/i.test(semiParts[0].slice(0, firstColon)) &&
-          semiParts.length >= 3 &&
+          firstColon >= 3 &&
+          firstColon <= 80 &&
+          !restHaveOwnColons &&
           rawLines.length > 1
         ) {
-          // Treat the prefix before ":" as a Topico and the semicolon clauses as Subtopicos!
-          const headTitle = semiParts[0].slice(0, firstColon).trim();
-          const firstSub = capitalizeFirst(semiParts[0].slice(firstColon + 1).trim());
-          finalStream.push({ kind: "plain", text: headTitle, indent: baseIndent });
-          finalStream.push({ kind: "bullet", text: firstSub, indent: baseIndent + 2 });
-          for (let k = 1; k < semiParts.length; k++) {
-            finalStream.push({
-              kind: "bullet",
-              text: capitalizeFirst(semiParts[k]),
-              indent: baseIndent + 2,
-            });
-          }
-        } else {
-          for (const piece of semiParts) {
-            finalStream.push({
-              kind: item.kind,
-              text: capitalizeFirst(piece),
-              indent: item.indent,
-            });
-          }
+          finalStream.push(item);
+          continue;
+        }
+
+        // Otherwise each semicolon clause is a separate Topic (any internal `:` + `,` will become Subtópicos in Step 5!)
+        for (const piece of semiParts) {
+          finalStream.push({
+            kind: item.kind,
+            text: capitalizeFirst(piece),
+            indent: item.indent,
+          });
         }
         continue;
       }
     }
 
-    // If unnumbered plain prose with NO semicolons has multiple sentences -> split into discrete topics
+    // Unnumbered plain prose without semicolons -> split sentences into discrete Topics
     if (
       options.splitSentencesWhenUnnumbered &&
       !hasNumbered &&
       item.kind === "plain" &&
       !item.text.includes(";") &&
-      item.text.length >= 90
+      item.text.length >= 45
     ) {
       const sentences = splitBySentencesRespectingAbbr(item.text);
       if (sentences.length >= 2) {
@@ -1164,7 +1649,7 @@ function buildTopicsForMateria(
   }
 
   // Step 4: Assemble Topicos & Subtopicos hierarchy
-  const topicos: Topico[] = [];
+  const topicos: { node: Topico; isNumbered: boolean }[] = [];
   let currentTopico: Topico | null = null;
   let currentTopicoIndent = baseIndent;
   let currentTopicoKind: ItemKind | null = null;
@@ -1177,14 +1662,13 @@ function buildTopicsForMateria(
         currentTopico = createTopico(item.text);
         currentTopicoIndent = item.indent;
         currentTopicoKind = "numbered";
-        topicos.push(currentTopico);
+        topicos.push({ node: currentTopico, isNumbered: true });
       } else {
-        // Subtopico (depth > minNumDepth, including depth 3+ flattened cleanly)
         if (!currentTopico) {
           currentTopico = createTopico(item.text);
           currentTopicoIndent = item.indent;
           currentTopicoKind = "numbered";
-          topicos.push(currentTopico);
+          topicos.push({ node: currentTopico, isNumbered: true });
         } else {
           currentTopico.subtopicos.push(createSubtopico(item.text));
         }
@@ -1193,21 +1677,20 @@ function buildTopicsForMateria(
     }
 
     if (item.kind === "legal") {
-      // If we are inside a numbered topic (like "4.1 Constituição Federal"), all legal divisions are Subtopicos
       if (hasNumbered && currentTopico) {
         currentTopico.subtopicos.push(createSubtopico(item.text));
       } else if ((item.legalRank ?? 2) <= minLegalRank) {
         currentTopico = createTopico(item.text);
         currentTopicoIndent = item.indent;
         currentTopicoKind = "legal";
-        topicos.push(currentTopico);
+        topicos.push({ node: currentTopico, isNumbered: false });
       } else if (currentTopico) {
         currentTopico.subtopicos.push(createSubtopico(item.text));
       } else {
         currentTopico = createTopico(item.text);
         currentTopicoIndent = item.indent;
         currentTopicoKind = "legal";
-        topicos.push(currentTopico);
+        topicos.push({ node: currentTopico, isNumbered: false });
       }
       continue;
     }
@@ -1219,7 +1702,7 @@ function buildTopicsForMateria(
         currentTopico = createTopico(item.text);
         currentTopicoIndent = item.indent;
         currentTopicoKind = "letter";
-        topicos.push(currentTopico);
+        topicos.push({ node: currentTopico, isNumbered: false });
       }
       continue;
     }
@@ -1231,65 +1714,57 @@ function buildTopicsForMateria(
         currentTopico = createTopico(item.text);
         currentTopicoIndent = item.indent;
         currentTopicoKind = "roman";
-        topicos.push(currentTopico);
+        topicos.push({ node: currentTopico, isNumbered: false });
       }
       continue;
     }
 
     if (item.kind === "bullet") {
       const isIndentedSub = currentTopico !== null && item.indent >= currentTopicoIndent + 2;
-      const isBulletUnderNumberedOrRoman =
-        currentTopico !== null && (currentTopicoKind === "numbered" || currentTopicoKind === "roman" || currentTopicoKind === "legal");
+      const isBulletUnderStructured =
+        currentTopico !== null &&
+        (currentTopicoKind === "numbered" ||
+          currentTopicoKind === "roman" ||
+          currentTopicoKind === "legal" ||
+          (currentTopicoKind === "plain" && currentTopico.titulo.endsWith(":")));
 
-      if (isIndentedSub || isBulletUnderNumberedOrRoman) {
+      if (isIndentedSub || isBulletUnderStructured) {
+        currentTopico!.titulo = currentTopico!.titulo.replace(/:\s*$/, "");
         currentTopico!.subtopicos.push(createSubtopico(item.text));
       } else {
         currentTopico = createTopico(item.text);
         currentTopicoIndent = item.indent;
         currentTopicoKind = "bullet";
-        topicos.push(currentTopico);
+        topicos.push({ node: currentTopico, isNumbered: false });
       }
       continue;
     }
 
     // Plain item
     if (currentTopico !== null && item.indent >= currentTopicoIndent + 2) {
+      currentTopico.titulo = currentTopico.titulo.replace(/:\s*$/, "");
       currentTopico.subtopicos.push(createSubtopico(item.text));
-    } else if (hasNumbered && currentTopico && item.text.length <= 120 && currentTopicoKind === "numbered") {
-      // Unnumbered line sitting under a numbered topic -> treat as Subtopico (e.g. "Direitos sociais" under "4.1 ...")
+    } else if (
+      hasNumbered &&
+      currentTopico &&
+      item.text.length <= 140 &&
+      currentTopicoKind === "numbered"
+    ) {
       currentTopico.subtopicos.push(createSubtopico(item.text));
     } else {
       currentTopico = createTopico(item.text);
       currentTopicoIndent = item.indent;
       currentTopicoKind = "plain";
-      topicos.push(currentTopico);
+      topicos.push({ node: currentTopico, isNumbered: false });
     }
   }
 
-  // Step 5: Optional enrichment — if a numbered Topico has NO subtopicos of its own,
-  // and contains `Heading: clause 1; clause 2; ...` with semicolons, expand into clean Subtopicos!
-  if (options.splitBySemicolon) {
-    for (const topico of topicos) {
-      if (topico.subtopicos.length > 0) continue;
-      if (!topico.titulo.includes(";")) continue;
-
-      const colonIdx = topico.titulo.indexOf(":");
-      if (colonIdx <= 2 || colonIdx > 95) continue;
-
-      const head = topico.titulo.slice(0, colonIdx).trim();
-      const tail = topico.titulo.slice(colonIdx + 1).trim();
-      const semiParts = splitBySemicolonRespectingParens(tail);
-
-      if (semiParts.length >= 2 && semiParts.every((p) => p.length >= 3)) {
-        topico.titulo = head;
-        topico.subtopicos = semiParts.map((p) =>
-          createSubtopico(capitalizeFirst(p.replace(/[.;]+$/, "").trim()))
-        );
-      }
-    }
+  // Step 5: Enrich leaf Topicos with Subtopicos from `Heading: a, b, c` or multi-sentence numbered blocks
+  for (const entry of topicos) {
+    enrichTopicoWithSubtopicos(entry.node, entry.isNumbered, options);
   }
 
-  return topicos;
+  return topicos.map((e) => e.node);
 }
 
 // ============================================================================
@@ -1298,6 +1773,7 @@ function buildTopicsForMateria(
 
 interface RawAreaBucket {
   area: string;
+  explicitArea: boolean;
   materias: {
     nome: string;
     lines: RawLine[];
@@ -1327,10 +1803,11 @@ export function parseEditalLocal(
   const buckets: RawAreaBucket[] = [];
   let currentArea: RawAreaBucket | null = null;
   let currentMateria: { nome: string; lines: RawLine[] } | null = null;
+  let contextState: ParserContextState = { insideMateria: false, materiaNumDepth: null };
 
   const ensureArea = () => {
     if (!currentArea) {
-      currentArea = { area: options.defaultAreaName, materias: [] };
+      currentArea = { area: options.defaultAreaName, explicitArea: false, materias: [] };
       buckets.push(currentArea);
     }
     return currentArea;
@@ -1339,8 +1816,12 @@ export function parseEditalLocal(
   const ensureMateria = () => {
     const area = ensureArea();
     if (!currentMateria) {
-      currentMateria = { nome: options.defaultMateriaName, lines: [] };
+      // If the Area was explicitly named (e.g. "CONHECIMENTOS ESPECÍFICOS") and has direct topics without a subject line,
+      // name the Materia after the Area rather than generic "Conteúdo Programático"
+      const fallbackName = area.explicitArea ? area.area : options.defaultMateriaName;
+      currentMateria = { nome: fallbackName, lines: [] };
       area.materias.push(currentMateria);
+      contextState = { insideMateria: true, materiaNumDepth: null };
     }
     return currentMateria;
   };
@@ -1351,13 +1832,18 @@ export function parseEditalLocal(
     // 1. Check Area de Conhecimento header
     if (isAreaHeader(line.text)) {
       const areaName = normalizeAreaName(line.text);
-      currentArea = { area: areaName || options.defaultAreaName, materias: [] };
+      currentArea = {
+        area: areaName || options.defaultAreaName,
+        explicitArea: true,
+        materias: [],
+      };
       buckets.push(currentArea);
       currentMateria = null;
+      contextState = { insideMateria: false, materiaNumDepth: null };
       continue;
     }
 
-    // 2. Check Inline Subject header (e.g. "LÍNGUA PORTUGUESA: 1 Compreensão...")
+    // 2. Check Inline Subject header (e.g. "LÍNGUA PORTUGUESA: 1 Compreensão...", "14.2.1.1 DIREITO PENAL: 1...")
     const inlineSubject = tryExtractInlineSubject(line.text);
     if (inlineSubject) {
       const area = ensureArea();
@@ -1366,17 +1852,20 @@ export function parseEditalLocal(
         lines: [{ text: inlineSubject.content, indent: line.indent, blankBefore: true }],
       };
       area.materias.push(currentMateria);
+      contextState = { insideMateria: true, materiaNumDepth: inlineSubject.numDepth };
       continue;
     }
 
     // 3. Check Standalone Subject header
-    if (isStandaloneSubjectHeader(lines, i, currentMateria !== null)) {
+    const standaloneCheck = isStandaloneSubjectHeader(lines, i, contextState);
+    if (standaloneCheck.isSubject) {
       const area = ensureArea();
       currentMateria = {
         nome: cleanSubjectName(line.text),
         lines: [],
       };
       area.materias.push(currentMateria);
+      contextState = { insideMateria: true, materiaNumDepth: standaloneCheck.numDepth };
       continue;
     }
 
@@ -1411,8 +1900,7 @@ export function parseEditalLocal(
     }
   }
 
-  // Fallback: if user pasted only a few plain lines that all looked like headings (0 topics extracted),
-  // treat every non-empty line as a topic under the default Area & Matéria.
+  // Fallback if user pasted only a few lines that looked like headings with 0 topics
   if (result.length === 0) {
     const fallbackTopicos = lines.map((l) => createTopico(l.text));
     if (fallbackTopicos.length > 0) {

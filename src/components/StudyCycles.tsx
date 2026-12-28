@@ -26,7 +26,11 @@ import {
   Layers
 , Pin } from "lucide-react";
 import * as XLSX from "xlsx";
-import { generateStudyCycleAI } from "../services/ai";
+import {
+  generateStudyCycleLocal,
+  estimateSubjectParamsFromEdital,
+  StudyCycleSubjectInput,
+} from "../services/studyCycleGenerator";
 
 import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { auth } from '../firebase';
@@ -57,17 +61,18 @@ export function StudyCycles({
   // Auto-select edital if customEditais is exactly 1
   useEffect(() => {
     if (customEditais && customEditais.length === 1 && selectedEditalId !== customEditais[0].id) {
-       setSelectedEditalId(customEditais[0].id);
+      setSelectedEditalId(customEditais[0].id);
+      setSubjectsParams(estimateSubjectParamsFromEdital(customEditais[0]));
     }
   }, [customEditais, selectedEditalId]);
 
   const [showNewCycleModal, setShowNewCycleModal] = useState(false);
   
-  // IA Suggestion Params
+  // Mathematical Cycle Params
   const [weeklyHours, setWeeklyHours] = useState<number>(30);
   const [cycleHours, setCycleHours] = useState<number>(10);
   const [numCycles, setNumCycles] = useState<number>(3);
-  const [subjectsParams, setSubjectsParams] = useState<{nome: string, questoes: number, peso: number, tempoManual?: number}[]>([]);
+  const [subjectsParams, setSubjectsParams] = useState<StudyCycleSubjectInput[]>([]);
 
   // Editing states
   const [editingCycleId, setEditingCycleId] = useState<string | null>(null);
@@ -80,10 +85,7 @@ export function StudyCycles({
 
   const safeConfirm = (msg: string) => {
     try {
-      // Check if we're in an iframe (like AI Studio preview)
       if (window.self !== window.top) {
-         // Some iframes block window.confirm and return false. 
-         // Since we can't reliably use native confirm, just return true.
          return true; 
       }
       return window.confirm(msg);
@@ -100,9 +102,18 @@ export function StudyCycles({
     }
     const edital = editais.find(e => e.id === editalId);
     if (edital) {
-      const allMaterias = (edital?.areas || []).flatMap(a => a.materias.map(m => m.nome));
-      const uniqueMaterias = Array.from(new Set(allMaterias));
-      setSubjectsParams(uniqueMaterias.map(m => ({ nome: m, questoes: 10, peso: 1, tempoManual: 0 })));
+      setSubjectsParams(estimateSubjectParamsFromEdital(edital));
+    }
+  };
+
+  const handleApplyEqualWeights = () => {
+    setSubjectsParams(prev => prev.map(s => ({ ...s, questoes: 10, peso: 1, tempoManual: 0 })));
+  };
+
+  const handleApplyEditalWeights = () => {
+    const edital = editais.find(e => e.id === selectedEditalId);
+    if (edital) {
+      setSubjectsParams(estimateSubjectParamsFromEdital(edital));
     }
   };
 
@@ -136,23 +147,24 @@ export function StudyCycles({
     setSubjectsParams(prev => [...prev, { nome: "Nova Matéria", questoes: 10, peso: 1, tempoManual: 0 }]);
   };
 
-  const handleGenerateAI = async () => {
+  const handleGenerateAutomatic = () => {
     if (!selectedEditalId) return;
     const edital = editais.find(e => e.id === selectedEditalId);
     if (!edital) return;
 
     setIsGenerating(true);
     try {
-      const allMaterias = (edital?.areas || []).flatMap(a => a.materias.map(m => m.nome));
-      const result = await generateStudyCycleAI(edital.titulo, subjectsParams.map(s => s.nome), {
+      const safeNumCycles = Math.max(1, numCycles || 1);
+      const safeCycleHours = Math.max(1, cycleHours || 10);
+      const result = generateStudyCycleLocal(edital.titulo, subjectsParams.map(s => s.nome), {
         weeklyHours: weeklyHours,
-        cycleHours: cycleHours,
-        numCycles: numCycles,
+        cycleHours: safeCycleHours,
+        numCycles: safeNumCycles,
         subjectsInfo: subjectsParams
       });
       
-      const generatedCycles: StudyCycle[] = result.map((cycleData: any, idx: number) => {
-        const newItems: StudyCycleItem[] = cycleData.items.map((item: any) => ({
+      const generatedCycles: StudyCycle[] = result.map((cycleData, idx: number) => {
+        const newItems: StudyCycleItem[] = cycleData.items.map((item) => ({
           id: uuidv4(),
           materiaId: uuidv4(),
           materiaNome: item.materiaNome,
@@ -165,10 +177,11 @@ export function StudyCycles({
           editalId: edital.id,
           userId: isManagedMode ? edital.userId : undefined,
           managedBy: isManagedMode ? auth.currentUser?.uid : undefined,
-          nome: cycleData.nome || `Ciclo IA ${idx + 1} - ${edital.titulo}`,
+          nome: cycleData.nome || `Ciclo ${idx + 1} - ${edital.titulo}`,
           items: newItems,
           created_at: new Date().toISOString(),
-          targetMinutes: cycleHours * 60
+          targetMinutes: safeCycleHours * 60,
+          ordem: idx
         };
       });
 
@@ -176,7 +189,7 @@ export function StudyCycles({
       setShowNewCycleModal(false);
     } catch (error: any) {
       console.error(error);
-      alert(`Erro ao gerar ciclo com IA: ${error.message || JSON.stringify(error)}`);
+      alert(`Erro ao gerar ciclo: ${error.message || String(error)}`);
     } finally {
       setIsGenerating(false);
     }
@@ -733,7 +746,16 @@ export function StudyCycles({
             </>
           )}
           <button 
-            onClick={() => setShowNewCycleModal(true)}
+            onClick={() => {
+              if (!selectedEditalId) {
+                const autoId =
+                  filterEditalId !== "all"
+                    ? filterEditalId
+                    : pinnedEditalId || (editais.length === 1 ? editais[0].id : "");
+                if (autoId) handleEditalSelect(autoId);
+              }
+              setShowNewCycleModal(true);
+            }}
             className="flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-lg shadow-indigo-600/20 transition-all font-bold text-sm"
           >
             <Plus className="w-4 h-4" />
@@ -908,7 +930,14 @@ export function StudyCycles({
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-2">Gerar com IA (Escolha o Edital)</label>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <label className="block text-sm font-bold text-slate-700">
+                      Cálculo Automático pelo Edital
+                    </label>
+                    <span className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Sem Chave de API
+                    </span>
+                  </div>
                   <select 
                     value={selectedEditalId}
                     onChange={(e) => handleEditalSelect(e.target.value)}
@@ -967,82 +996,113 @@ export function StudyCycles({
                           </div>
                         </div>
 
-                        <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">Tempo por Matéria (por Ciclo)</div>
-<p className="text-[10px] text-slate-400 mb-3 leading-tight">Ajuste o peso/questões para recalcular automaticamente o tempo ideal, ou digite o tempo exato (minutos) que você quer alocar.</p>
-                        
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                            Tempo por Matéria (por Ciclo)
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleApplyEditalWeights}
+                              className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 hover:bg-indigo-200 transition-colors"
+                              title="Calcula QTD e PESO automaticamente pelo volume de tópicos e área do edital"
+                            >
+                              Pelo Edital
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleApplyEqualWeights}
+                              className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-200 text-slate-700 hover:bg-slate-300 transition-colors"
+                              title="Iguala todas as matérias com QTD 10 e PESO 1"
+                            >
+                              Pesos Iguais
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-slate-400 mb-3 leading-tight">
+                          Pesos estimados automaticamente pelo volume de tópicos do edital (ajuste QTD, PESO ou digite os MINUTOS exatos).
+                        </p>
 
-<div className="space-y-2 max-h-48 overflow-y-auto pr-2 scrollbar-thin">
+                        <div className="space-y-2 max-h-48 overflow-y-auto pr-2 scrollbar-thin">
                           {(() => {
-                            const totalMinutesAllCycles = numCycles * cycleHours * 60;
+                            const safeNum = Math.max(1, numCycles || 1);
+                            const safeHours = Math.max(1, cycleHours || 10);
+                            const totalMinutesAllCycles = safeNum * safeHours * 60;
                             const totalPoints = subjectsParams.reduce((acc, s) => acc + (s.questoes * s.peso), 0);
                             return subjectsParams.map((param, idx) => {
-                              const proportion = totalPoints > 0 ? (param.questoes * param.peso) / totalPoints : 0;
+                              const proportion = totalPoints > 0 ? (param.questoes * param.peso) / totalPoints : (subjectsParams.length > 0 ? 1 / subjectsParams.length : 0);
                               let calcTotalMins = Math.max(30, Math.round(proportion * totalMinutesAllCycles));
                               calcTotalMins = Math.max(30, Math.round(calcTotalMins / 5) * 5);
-                              const calcPerCycle = Math.round(calcTotalMins / (numCycles || 1));
+                              const calcPerCycle = Math.round(calcTotalMins / safeNum);
                               const displayTime = param.tempoManual || calcPerCycle;
                               return (
-
-                            <div key={idx} className="flex items-center gap-2 p-2 bg-white rounded-lg border border-slate-100">
-                              <input 
-                                type="text"
-                                value={param.nome}
-                                onChange={(e) => handleUpdateSubjectNameParam(idx, e.target.value)}
-                                className="flex-1 text-[11px] font-medium text-slate-700 bg-transparent outline-none truncate border-b border-transparent focus:border-slate-300 transition-colors"
-                                placeholder="Nome da matéria"
-                              />
-                              <div className="flex gap-1 items-center">
-                                <div className="flex flex-col items-center">
-                                  <span className="text-[8px] text-slate-400 font-bold" title="Peso indireto via questões">QTD</span>
-                                  <input 
-                                    type="number"
-                                    value={param.questoes}
-                                    onChange={(e) => {
-                                      handleUpdateSubjectParamsMultiple(idx, { 
-                                        questoes: parseInt(e.target.value) || 0,
-                                        tempoManual: 0 
-                                      });
-                                    }}
-                                    className="w-10 text-[10px] border border-slate-100 rounded p-1 text-center font-bold"
-                                    title="Peso via Questões"
-                                  />
+                                <div key={idx} className="flex items-center gap-2 p-2 bg-white rounded-lg border border-slate-100">
+                                  <div className="flex-1 min-w-0">
+                                    <input 
+                                      type="text"
+                                      value={param.nome}
+                                      onChange={(e) => handleUpdateSubjectNameParam(idx, e.target.value)}
+                                      className="w-full text-[11px] font-medium text-slate-700 bg-transparent outline-none truncate border-b border-transparent focus:border-slate-300 transition-colors"
+                                      placeholder="Nome da matéria"
+                                    />
+                                    {param.topicosCount ? (
+                                      <span className="block text-[9px] text-slate-400 font-medium">
+                                        {param.topicosCount} itens no edital
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <div className="flex gap-1 items-center">
+                                    <div className="flex flex-col items-center">
+                                      <span className="text-[8px] text-slate-400 font-bold" title="Peso indireto via questões/volume">QTD</span>
+                                      <input 
+                                        type="number"
+                                        value={param.questoes}
+                                        onChange={(e) => {
+                                          handleUpdateSubjectParamsMultiple(idx, { 
+                                            questoes: parseInt(e.target.value) || 0,
+                                            tempoManual: 0 
+                                          });
+                                        }}
+                                        className="w-10 text-[10px] border border-slate-100 rounded p-1 text-center font-bold"
+                                        title="Peso via Questões / Volume"
+                                      />
+                                    </div>
+                                    <div className="flex flex-col items-center">
+                                      <span className="text-[8px] text-slate-400 font-bold" title="Peso / Multiplicador">PESO</span>
+                                      <input 
+                                        type="number"
+                                        value={param.peso}
+                                        onChange={(e) => {
+                                          handleUpdateSubjectParamsMultiple(idx, { 
+                                            peso: parseInt(e.target.value) || 0,
+                                            tempoManual: 0 
+                                          });
+                                        }}
+                                        className="w-10 text-[10px] border border-slate-100 rounded p-1 text-center font-bold"
+                                        title="Multiplicador"
+                                      />
+                                    </div>
+                                    <div className="flex flex-col items-center ml-1">
+                                      <span className="text-[8px] text-indigo-500 font-bold" title="Tempo médio por ciclo">MINUTOS</span>
+                                      <input 
+                                        type="number"
+                                        value={displayTime}
+                                        onChange={(e) => handleUpdateSubjectParam(idx, 'tempoManual', parseInt(e.target.value) || 0)}
+                                        className="w-12 text-[10px] border border-indigo-200 bg-indigo-50 text-indigo-700 rounded p-1 text-center font-bold"
+                                        title="Tempo em minutos (Sobrescreve o cálculo)"
+                                      />
+                                    </div>
+                                    <button 
+                                      onClick={() => handleRemoveSubjectParam(idx)}
+                                      className="ml-1 p-1 text-slate-300 hover:text-rose-500 hover:bg-rose-50 rounded transition-colors self-end"
+                                      title="Remover matéria do ciclo"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
                                 </div>
-                                <div className="flex flex-col items-center">
-                                  <span className="text-[8px] text-slate-400 font-bold" title="Peso / Multiplicador">PESO</span>
-                                  <input 
-                                    type="number"
-                                    value={param.peso}
-                                    onChange={(e) => {
-                                      handleUpdateSubjectParamsMultiple(idx, { 
-                                        peso: parseInt(e.target.value) || 0,
-                                        tempoManual: 0 
-                                      });
-                                    }}
-                                    className="w-10 text-[10px] border border-slate-100 rounded p-1 text-center font-bold"
-                                    title="Multiplicador"
-                                  />
-                                </div>
-                                <div className="flex flex-col items-center ml-1">
-                                  <span className="text-[8px] text-indigo-500 font-bold" title="Tempo final por ciclo">MINUTOS</span>
-                                  <input 
-                                    type="number"
-                                    value={displayTime}
-                                    onChange={(e) => handleUpdateSubjectParam(idx, 'tempoManual', parseInt(e.target.value) || 0)}
-                                    className="w-12 text-[10px] border border-indigo-200 bg-indigo-50 text-indigo-700 rounded p-1 text-center font-bold"
-                                    title="Tempo em minutos (Sobrescreve o cálculo)"
-                                  />
-                                </div>
-                                <button 
-                                  onClick={() => handleRemoveSubjectParam(idx)}
-                                  className="ml-1 p-1 text-slate-300 hover:text-rose-500 hover:bg-rose-50 rounded transition-colors self-end"
-                                  title="Remover matéria do ciclo"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                          })
+                              );
+                            });
                           })()}
                         </div>
                         <button 
@@ -1061,9 +1121,9 @@ export function StudyCycles({
                       <Sparkles className="w-5 h-5 text-white" />
                     </div>
                     <div>
-                      <h4 className="text-sm font-bold text-indigo-900 mb-1">Cálculo Inteligente por IA</h4>
+                      <h4 className="text-sm font-bold text-indigo-900 mb-1">Cálculo Matemático Inteligente</h4>
                       <p className="text-xs text-indigo-700 leading-relaxed">
-                        A IA usará o peso e número de questões para calcular a importância de cada matéria e distribuir as horas proporcionalmente.
+                        Calcula automaticamente a importância de cada matéria do edital, divide em blocos de 30 a 90 min, equilibra os ciclos e alterna matérias teóricas e exatas sem precisar de chave de API.
                       </p>
                     </div>
                   </div>
@@ -1072,19 +1132,19 @@ export function StudyCycles({
 
               <div className="p-6 bg-slate-50 border-t border-slate-100 shrink-0">
                 <button 
-                  disabled={!selectedEditalId || isGenerating}
-                  onClick={handleGenerateAI}
+                  disabled={!selectedEditalId || isGenerating || subjectsParams.length === 0}
+                  onClick={handleGenerateAutomatic}
                   className="w-full flex items-center justify-center gap-2 px-6 py-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-bold transition-all shadow-lg shadow-indigo-600/20"
                 >
                   {isGenerating ? (
                     <>
                       <Loader2 className="w-5 h-5 animate-spin" />
-                      Organizando seu tempo...
+                      Calculando ciclos...
                     </>
                   ) : (
                     <>
                       <Sparkles className="w-5 h-5" />
-                      Gerar Ciclo com IA
+                      Gerar Ciclo Automaticamente
                     </>
                   )}
                 </button>

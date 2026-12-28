@@ -17,151 +17,20 @@ export async function parseEditalText(
   return parseEditalLocal(text, options);
 }
 
-export interface StudyCycleParams {
-  weeklyHours: number;
-  cycleHours: number;
-  numCycles: number;
-  subjectsInfo: {
-    nome: string;
-    questoes: number;
-    peso: number;
-    tempoManual?: number;
-  }[];
-}
+import {
+  generateStudyCycleLocal,
+  StudyCycleParams,
+  GeneratedStudyCycle,
+} from "./studyCycleGenerator";
 
-export async function generateStudyCycleAI(editalTitle: string, materias: string[], params?: StudyCycleParams): Promise<any[]> {
-  try {
-    let extraContext = "";
-    if (params) {
-      const totalMinutesAllCycles = params.numCycles * params.cycleHours * 60;
-      
-      extraContext = `
-Additional Context for calculation:
-- Time available per week: ${params.weeklyHours} hours.
-- Target AVERAGE cycle time: ${params.cycleHours} hours.
-- The user requested exactly ${params.numCycles} separate cycles to be generated.
-- TOTAL TIME ACROSS ALL CYCLES: ${totalMinutesAllCycles} minutes.
+export type { StudyCycleParams };
 
-Based on the number of questions and weights provided, here is the EXACT total amount of minutes each subject MUST be studied across ALL ${params.numCycles} cycles combined.
-${(function() {
-  const sortedSubjects = [...params.subjectsInfo]
-    .map(s => ({ ...s, points: s.questoes * s.peso }))
-    .sort((a, b) => b.points - a.points);
-  
-  const totalPoints = sortedSubjects.reduce((acc, s) => acc + s.points, 0);
-  
-  let grandTotal = 0;
-  const results = sortedSubjects.map(s => {
-    let subjectMinutes;
-    if (s.tempoManual && s.tempoManual > 0) {
-      subjectMinutes = s.tempoManual * params.numCycles;
-    } else {
-      const proportion = totalPoints > 0 ? s.points / totalPoints : 0;
-      subjectMinutes = Math.max(30, Math.round(proportion * totalMinutesAllCycles));
-      
-      // Round to nearest 5 minutes
-      subjectMinutes = Math.max(30, Math.round(subjectMinutes / 5) * 5);
-    }
-    
-    grandTotal += subjectMinutes;
-    return `  * "${s.nome}": ${subjectMinutes} minutes total.`;
-  }).join("\n");
-  
-  return `${results}\n\n-> GRAND TOTAL REQUIRED ACROSS ALL BLOCKS AND CYCLES: ${grandTotal} minutes.`;
-})()}
-
-CRITICAL INSTRUCTIONS FOR DISTRIBUTION (FOLLOW EXACTLY):
-1. MANDATORY INCLUSION: You MUST include EVERY SINGLE SUBJECT listed above in the output. Do not omit ANY of them!
-2. CHUNKING: The MINIMUM 'duracao' for a single block is 30. The MAXIMUM 'duracao' is 90.
-3. SPLITTING AND DISTRIBUTING: You MUST distribute these chunks across exactly ${params.numCycles} distinct cycles.
-4. EXACT MATCH: The sum of the 'duracao' fields for a specific subject across ALL cycles MUST EXACTLY match the required minutes above.
-5. BALANCED CYCLES: Try to keep each cycle roughly around ${params.cycleHours * 60} minutes, but it doesn't need to be exact if the chunks don't allow it perfectly.
-`;
-    }
-
-    const configOptions = {
-      contents: `You are a Study Mentor specializing in High-Performance Preparation for Public Exams.
-Design Study Cycles (Ciclos de Estudos) for the exam: "${editalTitle}".
-List of subjects available: ${materias.join(", ")}.
-${extraContext}
-
-Guidelines:
-1. Return exactly ${params ? params.numCycles : 1} cycle(s).
-2. Assign a suggested duration for each subject session (in MINUTES).
-3. Each cycle should be balanced, alternating between high-concentration subjects and more mechanical/fast ones.
-
-Return a JSON array of cycles, each cycle containing its name and array of items:
-
-Example:
-[
-  {
-    "nome": "Ciclo 1",
-    "items": [
-      { "materiaNome": "Direito Constitucional", "duracao": 90 },
-      { "materiaNome": "Língua Portuguesa", "duracao": 60 }
-    ]
-  },
-  {
-    "nome": "Ciclo 2",
-    "items": [
-      { "materiaNome": "Direito Administrativo", "duracao": 90 }
-    ]
-  }
-]`,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              nome: { type: Type.STRING },
-              items: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    materiaNome: { type: Type.STRING },
-                    duracao: { type: Type.NUMBER }
-                  },
-                  required: ["materiaNome", "duracao"]
-                }
-              }
-            },
-            required: ["nome", "items"]
-          }
-        }
-      }
-    };
-
-    let response;
-    try {
-      response = await getGeminiClient().models.generateContent({
-        ...configOptions,
-        model: "gemini-3.1-pro-preview"
-      });
-    } catch (err: any) {
-      console.warn("Fallback to gemini-3-flash-preview due to:", err);
-      response = await getGeminiClient().models.generateContent({
-        ...configOptions,
-        model: "gemini-3-flash-preview"
-      });
-    }
-
-    if (!response.text) {
-      throw new Error(`Empty response from Gemini API.`);
-    }
-
-    try {
-      return JSON.parse(response.text);
-    } catch (parseError) {
-      console.error("Failed to parse JSON:", response.text);
-      throw new Error(`Invalid JSON format returned by AI.`);
-    }
-  } catch (error: any) {
-    console.error("Failed to generate cycle with Gemini", error);
-    throw new Error(error.message || "Failed to generate cycle");
-  }
+export async function generateStudyCycleAI(
+  editalTitle: string,
+  materias: string[],
+  params?: StudyCycleParams
+): Promise<GeneratedStudyCycle[]> {
+  return generateStudyCycleLocal(editalTitle, materias, params);
 }
 
 export async function generateFlashcards(materiaNome: string, topicoTitulo: string, subtopicoTitulo?: string, baseText?: string): Promise<{ pergunta: string, resposta: string }[]> {

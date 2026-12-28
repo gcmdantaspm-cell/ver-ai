@@ -139,7 +139,7 @@ function AppContent() {
              <div className="flex items-center gap-2 cursor-pointer" onClick={() => navigateTo('dashboard')}>
                 <div className="w-5 h-5 bg-blue-900 rounded-lg shadow-sm shadow-blue-900/20"></div>
                 <h1 className="font-display font-bold text-slate-900 tracking-tight text-xl">VER.AI</h1>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-900/10 text-blue-900 border border-blue-900/15">v1.1</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-900/10 text-blue-900 border border-blue-900/15">v1.2</span>
              </div>
          </div>
 
@@ -232,7 +232,7 @@ function AppContent() {
             <div className="flex items-center gap-2 cursor-pointer" onClick={() => navigateTo('dashboard')}>
               <div className="w-4 h-4 bg-blue-900 rounded-lg shadow-sm shadow-blue-900/20"></div>
               <h1 className="font-display font-bold text-slate-900 tracking-tight text-lg">VER.AI</h1>
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-900/10 text-blue-900 border border-blue-900/15">Versão 1.1</span>
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-900/10 text-blue-900 border border-blue-900/15">Versão 1.2</span>
             </div>
           </div>
       </header>
@@ -352,7 +352,9 @@ function AppContent() {
          {currentView === "cartoes_erros" && <CartoesErrosView />}
          {currentView === "discursivas" && <DiscursivasView />}
          {currentView === "mcp" && <McpSettingsView />}
-         {currentView === "import" && <ParseEdital onSuccess={() => navigateTo("dashboard")} />}
+         {currentView === "import" && (
+           <ParseEdital onSuccess={(newId) => navigateTo(newId ? `edital-${newId}` : "dashboard")} />
+         )}
          {currentView.startsWith("edital-") && (
             (() => {
                const foundEdital = editais.find(e => e.id === currentView.replace("edital-", ""));
@@ -378,7 +380,7 @@ function LoginScreen() {
         </div>
         <div className="flex items-center justify-center gap-2 mb-2">
           <h1 className="text-2xl font-display font-bold text-slate-900">VER.AI</h1>
-          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-900/10 text-blue-900 border border-blue-900/15">Versão 1.1</span>
+          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-900/10 text-blue-900 border border-blue-900/15">Versão 1.2</span>
         </div>
         <p className="text-sm text-slate-400 font-medium mb-8">Planeje e acompanhe seus estudos com IA.</p>
         

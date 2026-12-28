@@ -231,7 +231,24 @@ export function EditalView({ edital }: { edital: Edital, key?: string | number }
     } catch (e) { return true; }
   };
 
-  const [expandedMaterias, setExpandedMaterias] = useState<string[]>([]);
+  const allMateriaIds = (edital?.areas || []).flatMap(a => (a?.materias || []).map(m => m.id));
+  const [expandedMaterias, setExpandedMaterias] = useState<string[]>(() => {
+    const areas = edital?.areas || [];
+    let totalItems = 0;
+    const allIds: string[] = [];
+    const firstPerArea: string[] = [];
+    areas.forEach(a => {
+      const mats = a?.materias || [];
+      if (mats[0]) firstPerArea.push(mats[0].id);
+      mats.forEach(m => {
+        allIds.push(m.id);
+        (m?.topicos || []).forEach(t => {
+          totalItems += 1 + (t?.subtopicos?.length || 0);
+        });
+      });
+    });
+    return totalItems <= 140 ? allIds : firstPerArea;
+  });
   const [filter, setFilter] = useState<'all' | 'pending' | 'completed'>('all');
   const [activeTab, setActiveTab] = useState<'topicos' | 'revisoes' | 'notas' | 'cartoes'>('topicos');
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
@@ -625,10 +642,24 @@ export function EditalView({ edital }: { edital: Edital, key?: string | number }
                   </div>
                </div>
 
-               <div className="flex items-center gap-0.5 p-0.5 bg-slate-100 border border-slate-200 rounded-lg shrink-0 w-full sm:w-auto overflow-x-auto hide-scrollbar">
-                  <button onClick={() => setFilter('all')} className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-md text-[9px] font-bold uppercase tracking-wider transition-all ${filter==='all' ? 'bg-slate-200 text-slate-900' : 'text-slate-500 hover:text-slate-800'}`}>Tudo</button>
-                  <button onClick={() => setFilter('pending')} className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-md text-[9px] font-bold uppercase tracking-wider transition-all ${filter==='pending' ? 'bg-slate-200 text-slate-900' : 'text-slate-500 hover:text-slate-800'}`}>Pend.</button>
-                  <button onClick={() => setFilter('completed')} className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-md text-[9px] font-bold uppercase tracking-wider transition-all ${filter==='completed' ? 'bg-slate-200 text-slate-900' : 'text-slate-500 hover:text-slate-800'}`}>Concl.</button>
+               <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+                 {allMateriaIds.length > 0 && (
+                   <button
+                     onClick={() =>
+                       setExpandedMaterias(
+                         expandedMaterias.length === allMateriaIds.length ? [] : allMateriaIds
+                       )
+                     }
+                     className="px-2.5 py-1.5 rounded-lg text-[9px] font-bold uppercase tracking-wider bg-white border border-slate-200 text-slate-600 hover:text-blue-900 hover:border-blue-900/30 transition-all whitespace-nowrap"
+                   >
+                     {expandedMaterias.length === allMateriaIds.length ? 'Recolher' : 'Expandir Tudo'}
+                   </button>
+                 )}
+                 <div className="flex items-center gap-0.5 p-0.5 bg-slate-100 border border-slate-200 rounded-lg flex-1 sm:flex-none overflow-x-auto hide-scrollbar">
+                    <button onClick={() => setFilter('all')} className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-md text-[9px] font-bold uppercase tracking-wider transition-all ${filter==='all' ? 'bg-slate-200 text-slate-900' : 'text-slate-500 hover:text-slate-800'}`}>Tudo</button>
+                    <button onClick={() => setFilter('pending')} className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-md text-[9px] font-bold uppercase tracking-wider transition-all ${filter==='pending' ? 'bg-slate-200 text-slate-900' : 'text-slate-500 hover:text-slate-800'}`}>Pend.</button>
+                    <button onClick={() => setFilter('completed')} className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-md text-[9px] font-bold uppercase tracking-wider transition-all ${filter==='completed' ? 'bg-slate-200 text-slate-900' : 'text-slate-500 hover:text-slate-800'}`}>Concl.</button>
+                 </div>
                </div>
             </div>
 
