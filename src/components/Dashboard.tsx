@@ -61,6 +61,10 @@ export function Dashboard() {
             if (s.visto) doneTopics++;
             if (s.acertos) totalAcertos += s.acertos;
             if (s.erros) totalErros += s.erros;
+            (s.subitens || []).forEach(ss => {
+              totalTopics++;
+              if (ss.visto) doneTopics++;
+            });
           })
         })
       })

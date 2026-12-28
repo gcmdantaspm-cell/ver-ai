@@ -29,6 +29,7 @@ import {
   Pin
 } from "lucide-react";
 
+import { convertTextToEditalFormat, parseEditalLocal } from "../services/editalParser";
 import { parseEditalText, generateStudyNotes, generateFlashcards } from "../services/ai";
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 
@@ -376,6 +377,10 @@ export function EditalView({ edital }: { edital: Edital, key?: string | number }
           t.subtopicos.forEach(s => {
             total++;
             if (s.visto) completed++;
+            (s.subitens || []).forEach(ss => {
+              total++;
+              if (ss.visto) completed++;
+            });
           });
         });
       });
@@ -1484,6 +1489,14 @@ export function EditalView({ edital }: { edital: Edital, key?: string | number }
               </button>
             </div>
             <div className="p-4 sm:p-8 flex-1 overflow-y-auto">
+              <button
+                 type="button"
+                 onClick={() => { if (aiText.trim()) setAiText(convertTextToEditalFormat(aiText, { exactEditalMode: true })); }}
+                 disabled={!aiText.trim() || aiLoading}
+                 className="mb-3 w-full sm:w-auto px-4 py-2.5 text-xs font-bold uppercase tracking-widest rounded-xl border border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100 disabled:opacity-50"
+              >
+                 Converter Texto p/ Padrão do Edital
+              </button>
               <textarea 
                  value={aiText}
                  onChange={e => setAiText(e.target.value)}
@@ -1516,7 +1529,7 @@ export function EditalView({ edital }: { edital: Edital, key?: string | number }
                     setAiLoading(true);
                     setAiError("");
                     try {
-                      const parsed = await parseEditalText(aiText);
+                      const parsed = parseEditalLocal(aiText, { exactEditalMode: true });
                       const materiasToAdd: any[] = [];
                       parsed.forEach((a: any) => materiasToAdd.push(...a.materias));
                       if (materiasToAdd.length > 0) {

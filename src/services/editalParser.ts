@@ -1,7 +1,13 @@
 import { v4 as uuidv4 } from "uuid";
-import { AreaConhecimento, Materia, Topico, Subtopico } from "../types";
+import { AreaConhecimento, Materia, Topico, Subtopico, SubSubtopico } from "../types";
 
 export interface EditalParseOptions {
+  /**
+   * When true ("Fiel ao Edital"), preserves every topic and subtopic 100% verbatim as written
+   * in the official edital (never cutting colons/commas or inventing extra subtopics),
+   * and maps 3rd-level items (e.g. 1.1.1) into `subitens`.
+   */
+  exactEditalMode?: boolean;
   /** Split unnumbered topics or colon-prefixed lists separated by semicolons `;` and commas `,` (default: true) */
   splitBySemicolon?: boolean;
   /** Split multi-sentence topics / unnumbered prose paragraphs by sentences `. ` (default: true) */
@@ -17,6 +23,7 @@ export interface EditalParseStats {
   materias: number;
   topicos: number;
   subtopicos: number;
+  subitens: number;
   totalItens: number;
 }
 
@@ -1435,6 +1442,16 @@ function createSubtopico(titulo: string): Subtopico {
   };
 }
 
+function createSubSubtopico(titulo: string): SubSubtopico {
+  return {
+    id: uuidv4(),
+    titulo: cleanSpaces(titulo),
+    visto: false,
+    data_estudo: null,
+    revisoes_agendadas: [],
+  };
+}
+
 /**
  * Enriches a leaf Topico (one without explicit 1.1 / a) / bullet subtopicos) by extracting
  * clean Subtopicos from:
@@ -1601,11 +1618,11 @@ function buildTopicsForMateria(
     ) {
       const semiParts = splitBySemicolonRespectingParens(item.text);
       if (semiParts.length >= 2) {
-        // If this line is `Topic Heading: sub 1; sub 2; sub 3` (where the colon belongs to this topic,
-        // and there are multiple lines in the Matéria), keep it as one Topic so Step 5 turns `sub 1..N` into Subtópicos!
+        // In non-exact (detailed) mode, keep `Topic Heading: sub 1; sub 2; sub 3` together for Step 5 subtopic expansion
         const firstColon = findTopLevelColon(semiParts[0]);
         const restHaveOwnColons = semiParts.slice(1).some((p) => findTopLevelColon(p) > 2);
         if (
+          !options.exactEditalMode &&
           !hasNumbered &&
           firstColon >= 3 &&
           firstColon <= 80 &&
@@ -1616,11 +1633,10 @@ function buildTopicsForMateria(
           continue;
         }
 
-        // Otherwise each semicolon clause is a separate Topic (any internal `:` + `,` will become Subtópicos in Step 5!)
         for (const piece of semiParts) {
           finalStream.push({
             kind: item.kind,
-            text: capitalizeFirst(piece),
+            text: options.exactEditalMode ? piece.trim() : capitalizeFirst(piece),
             indent: item.indent,
           });
         }
@@ -1648,9 +1664,10 @@ function buildTopicsForMateria(
     finalStream.push(item);
   }
 
-  // Step 4: Assemble Topicos & Subtopicos hierarchy
+  // Step 4: Assemble Topicos, Subtopicos & 3rd-level Subitens hierarchy
   const topicos: { node: Topico; isNumbered: boolean }[] = [];
   let currentTopico: Topico | null = null;
+  let currentSubtopico: Subtopico | null = null;
   let currentTopicoIndent = baseIndent;
   let currentTopicoKind: ItemKind | null = null;
 
@@ -1660,34 +1677,58 @@ function buildTopicsForMateria(
     if (item.kind === "numbered" && item.numParts) {
       if (item.numParts.length <= minNumDepth) {
         currentTopico = createTopico(item.text);
+        currentSubtopico = null;
         currentTopicoIndent = item.indent;
         currentTopicoKind = "numbered";
         topicos.push({ node: currentTopico, isNumbered: true });
-      } else {
+      } else if (item.numParts.length === minNumDepth + 1 || !options.exactEditalMode || !currentSubtopico) {
         if (!currentTopico) {
           currentTopico = createTopico(item.text);
+          currentSubtopico = null;
           currentTopicoIndent = item.indent;
           currentTopicoKind = "numbered";
           topicos.push({ node: currentTopico, isNumbered: true });
+        } else if (
+          options.exactEditalMode &&
+          item.numParts.length >= minNumDepth + 2 &&
+          currentSubtopico
+        ) {
+          if (!currentSubtopico.subitens) currentSubtopico.subitens = [];
+          currentSubtopico.subitens.push(createSubSubtopico(item.text));
         } else {
-          currentTopico.subtopicos.push(createSubtopico(item.text));
+          currentSubtopico = createSubtopico(item.text);
+          currentTopico.subtopicos.push(currentSubtopico);
         }
+      } else {
+        // Exact edital mode with 3rd+ numbering level (e.g. 1.1.1 under 1.1) -> Subitem
+        if (!currentSubtopico.subitens) currentSubtopico.subitens = [];
+        currentSubtopico.subitens.push(createSubSubtopico(item.text));
       }
       continue;
     }
 
     if (item.kind === "legal") {
       if (hasNumbered && currentTopico) {
-        currentTopico.subtopicos.push(createSubtopico(item.text));
+        if (options.exactEditalMode && currentSubtopico && (item.legalRank ?? 3) >= 3) {
+          // e.g. Capítulo inside a 4.1 Subtópico when Título was already a Subtópico
+          currentSubtopico = createSubtopico(item.text);
+          currentTopico.subtopicos.push(currentSubtopico);
+        } else {
+          currentSubtopico = createSubtopico(item.text);
+          currentTopico.subtopicos.push(currentSubtopico);
+        }
       } else if ((item.legalRank ?? 2) <= minLegalRank) {
         currentTopico = createTopico(item.text);
+        currentSubtopico = null;
         currentTopicoIndent = item.indent;
         currentTopicoKind = "legal";
         topicos.push({ node: currentTopico, isNumbered: false });
       } else if (currentTopico) {
-        currentTopico.subtopicos.push(createSubtopico(item.text));
+        currentSubtopico = createSubtopico(item.text);
+        currentTopico.subtopicos.push(currentSubtopico);
       } else {
         currentTopico = createTopico(item.text);
+        currentSubtopico = null;
         currentTopicoIndent = item.indent;
         currentTopicoKind = "legal";
         topicos.push({ node: currentTopico, isNumbered: false });
@@ -1696,10 +1737,15 @@ function buildTopicsForMateria(
     }
 
     if (item.kind === "letter") {
-      if (currentTopico && currentTopicoKind !== "letter") {
-        currentTopico.subtopicos.push(createSubtopico(item.text));
+      if (options.exactEditalMode && currentSubtopico && currentTopicoKind === "numbered") {
+        if (!currentSubtopico.subitens) currentSubtopico.subitens = [];
+        currentSubtopico.subitens.push(createSubSubtopico(item.text));
+      } else if (currentTopico && currentTopicoKind !== "letter") {
+        currentSubtopico = createSubtopico(item.text);
+        currentTopico.subtopicos.push(currentSubtopico);
       } else {
         currentTopico = createTopico(item.text);
+        currentSubtopico = null;
         currentTopicoIndent = item.indent;
         currentTopicoKind = "letter";
         topicos.push({ node: currentTopico, isNumbered: false });
@@ -1709,9 +1755,11 @@ function buildTopicsForMateria(
 
     if (item.kind === "roman") {
       if (hasNumbered && currentTopico) {
-        currentTopico.subtopicos.push(createSubtopico(item.text));
+        currentSubtopico = createSubtopico(item.text);
+        currentTopico.subtopicos.push(currentSubtopico);
       } else {
         currentTopico = createTopico(item.text);
+        currentSubtopico = null;
         currentTopicoIndent = item.indent;
         currentTopicoKind = "roman";
         topicos.push({ node: currentTopico, isNumbered: false });
@@ -1720,6 +1768,10 @@ function buildTopicsForMateria(
     }
 
     if (item.kind === "bullet") {
+      const isDeepSubitem =
+        options.exactEditalMode &&
+        currentSubtopico !== null &&
+        item.indent >= currentTopicoIndent + 4;
       const isIndentedSub = currentTopico !== null && item.indent >= currentTopicoIndent + 2;
       const isBulletUnderStructured =
         currentTopico !== null &&
@@ -1728,11 +1780,18 @@ function buildTopicsForMateria(
           currentTopicoKind === "legal" ||
           (currentTopicoKind === "plain" && currentTopico.titulo.endsWith(":")));
 
-      if (isIndentedSub || isBulletUnderStructured) {
-        currentTopico!.titulo = currentTopico!.titulo.replace(/:\s*$/, "");
-        currentTopico!.subtopicos.push(createSubtopico(item.text));
+      if (isDeepSubitem) {
+        if (!currentSubtopico!.subitens) currentSubtopico!.subitens = [];
+        currentSubtopico!.subitens.push(createSubSubtopico(item.text));
+      } else if (isIndentedSub || isBulletUnderStructured) {
+        if (!options.exactEditalMode) {
+          currentTopico!.titulo = currentTopico!.titulo.replace(/:\s*$/, "");
+        }
+        currentSubtopico = createSubtopico(item.text);
+        currentTopico!.subtopicos.push(currentSubtopico);
       } else {
         currentTopico = createTopico(item.text);
+        currentSubtopico = null;
         currentTopicoIndent = item.indent;
         currentTopicoKind = "bullet";
         topicos.push({ node: currentTopico, isNumbered: false });
@@ -1741,30 +1800,310 @@ function buildTopicsForMateria(
     }
 
     // Plain item
-    if (currentTopico !== null && item.indent >= currentTopicoIndent + 2) {
-      currentTopico.titulo = currentTopico.titulo.replace(/:\s*$/, "");
-      currentTopico.subtopicos.push(createSubtopico(item.text));
+    if (options.exactEditalMode && currentSubtopico !== null && item.indent >= currentTopicoIndent + 4) {
+      if (!currentSubtopico.subitens) currentSubtopico.subitens = [];
+      currentSubtopico.subitens.push(createSubSubtopico(item.text));
+    } else if (currentTopico !== null && item.indent >= currentTopicoIndent + 2) {
+      if (!options.exactEditalMode) {
+        currentTopico.titulo = currentTopico.titulo.replace(/:\s*$/, "");
+      }
+      currentSubtopico = createSubtopico(item.text);
+      currentTopico.subtopicos.push(currentSubtopico);
     } else if (
       hasNumbered &&
       currentTopico &&
       item.text.length <= 140 &&
       currentTopicoKind === "numbered"
     ) {
-      currentTopico.subtopicos.push(createSubtopico(item.text));
+      currentSubtopico = createSubtopico(item.text);
+      currentTopico.subtopicos.push(currentSubtopico);
     } else {
       currentTopico = createTopico(item.text);
+      currentSubtopico = null;
       currentTopicoIndent = item.indent;
       currentTopicoKind = "plain";
       topicos.push({ node: currentTopico, isNumbered: false });
     }
   }
 
-  // Step 5: Enrich leaf Topicos with Subtopicos from `Heading: a, b, c` or multi-sentence numbered blocks
-  for (const entry of topicos) {
-    enrichTopicoWithSubtopicos(entry.node, entry.isNumbered, options);
+  // Step 5: Only subdivide colons/commas/multi-sentences when NOT in exactEditalMode
+  if (!options.exactEditalMode) {
+    for (const entry of topicos) {
+      enrichTopicoWithSubtopicos(entry.node, entry.isNumbered, options);
+    }
   }
 
   return topicos.map((e) => e.node);
+}
+
+// ============================================================================
+// EXPLICIT / PREFORMATTED EDITAL FORMATTER & LITERAL PARSER
+// (`[ÁREA]`, `[MATÉRIA]`, `[TÓPICO]`, `[SUBTÓPICO]`, `[SUBITEM]` + indentation)
+// ============================================================================
+
+const EXPLICIT_TAG_REGEX =
+  /(?:^|\n)\s*\[(?:[ÁA]REA|MAT[ÉE]RIA|DISCIPLINA|T[ÓO]PICO|SUBT[ÓO]PICO|SUBITEM)\]\s*\S/i;
+
+export function isPreformattedEditalText(text: string): boolean {
+  return EXPLICIT_TAG_REGEX.test(text || "");
+}
+
+function parsePreformattedEdital(
+  rawText: string,
+  options: Required<EditalParseOptions>
+): AreaConhecimento[] {
+  const normalized = rawText
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .replace(/[\u00A0\u2007\u202F]/g, " ")
+    .replace(/[\u200B-\u200D\uFEFF\u200E\u200F]/g, "");
+
+  const areas: AreaConhecimento[] = [];
+  let currentArea: AreaConhecimento | null = null;
+  let currentMateria: Materia | null = null;
+  let currentTopico: Topico | null = null;
+  let currentTopicoNumDepth: number | null = null;
+  let currentSubtopico: Subtopico | null = null;
+  let currentSubtopicoNumDepth: number | null = null;
+
+  const ensureArea = (): AreaConhecimento => {
+    if (!currentArea) {
+      currentArea = {
+        id: uuidv4(),
+        area: options.defaultAreaName,
+        materias: [],
+      };
+      areas.push(currentArea);
+    }
+    return currentArea;
+  };
+
+  const ensureMateria = (): Materia => {
+    const area = ensureArea();
+    if (!currentMateria) {
+      currentMateria = {
+        id: uuidv4(),
+        nome: area.area || options.defaultMateriaName,
+        topicos: [],
+      };
+      area.materias.push(currentMateria);
+    }
+    return currentMateria;
+  };
+
+  const addTopicoNode = (title: string, numDepth: number | null = null) => {
+    const mat = ensureMateria();
+    currentTopico = createTopico(title);
+    currentTopicoNumDepth = numDepth;
+    currentSubtopico = null;
+    currentSubtopicoNumDepth = null;
+    mat.topicos.push(currentTopico);
+  };
+
+  const addSubtopicoNode = (title: string, numDepth: number | null = null) => {
+    if (!currentTopico) {
+      addTopicoNode(title, numDepth);
+      return;
+    }
+    currentSubtopico = createSubtopico(title);
+    currentSubtopicoNumDepth = numDepth;
+    currentTopico.subtopicos.push(currentSubtopico);
+  };
+
+  const addSubitemNode = (title: string) => {
+    if (!currentTopico) {
+      addTopicoNode(title);
+      return;
+    }
+    if (!currentSubtopico) {
+      addSubtopicoNode(title);
+      return;
+    }
+    if (!currentSubtopico.subitens) currentSubtopico.subitens = [];
+    currentSubtopico.subitens.push(createSubSubtopico(title));
+  };
+
+  for (const rawLine of normalized.split("\n")) {
+    const ExpandedTabs = rawLine.replace(/^\t+/, (m) => "  ".repeat(m.length));
+    const trimmed = ExpandedTabs.trim();
+    if (!trimmed) continue;
+
+    const indent = ExpandedTabs.length - ExpandedTabs.trimStart().length;
+
+    // 1. Explicit [ÁREA] or # Heading
+    const areaTag = trimmed.match(/^(?:\[[ÁA]REA\]|#)\s+(.+)$/i);
+    if (areaTag) {
+      currentArea = {
+        id: uuidv4(),
+        area: cleanSpaces(areaTag[1]),
+        materias: [],
+      };
+      areas.push(currentArea);
+      currentMateria = null;
+      currentTopico = null;
+      currentSubtopico = null;
+      continue;
+    }
+
+    // 2. Explicit [MATÉRIA] / [DISCIPLINA] or ## Heading
+    const matTag = trimmed.match(/^(?:\[(?:MAT[ÉE]RIA|DISCIPLINA)\]|##)\s+(.+)$/i);
+    if (matTag) {
+      const area = ensureArea();
+      const rawMatContent = cleanSpaces(matTag[1]);
+      // Check if user left inline syllabus after `[MATÉRIA] PORTUGUÊS: 1 ...`
+      const inlineCheck = tryExtractInlineSubject(rawMatContent);
+      if (inlineCheck) {
+        currentMateria = {
+          id: uuidv4(),
+          nome: cleanSubjectName(inlineCheck.materiaName),
+          topicos: buildTopicsForMateria(
+            [{ text: inlineCheck.content, indent: 0, blankBefore: true }],
+            options
+          ),
+        };
+        area.materias.push(currentMateria);
+        currentTopico = currentMateria.topicos[currentMateria.topicos.length - 1] || null;
+        currentSubtopico =
+          currentTopico?.subtopicos[currentTopico.subtopicos.length - 1] || null;
+      } else {
+        currentMateria = {
+          id: uuidv4(),
+          nome: cleanSubjectName(rawMatContent),
+          topicos: [],
+        };
+        area.materias.push(currentMateria);
+        currentTopico = null;
+        currentSubtopico = null;
+      }
+      continue;
+    }
+
+    // 3. Explicit [SUBITEM] or #### Heading
+    const subitemTag = trimmed.match(/^(?:\[SUBITEM\]|####)\s+(.+)$/i);
+    if (subitemTag) {
+      addSubitemNode(subitemTag[1]);
+      continue;
+    }
+
+    // 4. Explicit [SUBTÓPICO] or ### Heading
+    const subTag = trimmed.match(/^(?:\[SUBT[ÓO]PICO\]|###)\s+(.+)$/i);
+    if (subTag) {
+      const classified = classifyItem(subTag[1], 2);
+      addSubtopicoNode(subTag[1], classified.numParts?.length ?? null);
+      continue;
+    }
+
+    // 5. Explicit [TÓPICO]
+    const topTag = trimmed.match(/^\[T[ÓO]PICO\]\s+(.+)$/i);
+    if (topTag) {
+      const classified = classifyItem(topTag[1], 0);
+      addTopicoNode(topTag[1], classified.numParts?.length ?? null);
+      continue;
+    }
+
+    // 6. Indentation-based or inline-numbered content line
+    if (indent >= 4) {
+      addSubitemNode(trimmed);
+      continue;
+    }
+
+    if (indent >= 2) {
+      const classified = classifyItem(trimmed, indent);
+      addSubtopicoNode(trimmed, classified.numParts?.length ?? null);
+      continue;
+    }
+
+    // Top-level (indent < 2) untagged line: check if it contains multiple inline numbered items
+    const { segments } = splitInlineNumberedParagraph(trimmed, null);
+    if (segments.length > 1) {
+      const built = buildTopicsForMateria(
+        [{ text: trimmed, indent: 0, blankBefore: false }],
+        options
+      );
+      const mat = ensureMateria();
+      mat.topicos.push(...built);
+      currentTopico = mat.topicos[mat.topicos.length - 1] || null;
+      currentSubtopico =
+        currentTopico?.subtopicos[currentTopico.subtopicos.length - 1] || null;
+      continue;
+    }
+
+    // Single top-level line: check if its numbering is deeper than currentTopico (e.g. "1.1 ..." under "1 ...")
+    const classified = classifyItem(trimmed, 0);
+    if (classified.kind === "numbered" && classified.numParts) {
+      const depth = classified.numParts.length;
+      if (
+        currentSubtopico &&
+        currentSubtopicoNumDepth !== null &&
+        depth > currentSubtopicoNumDepth
+      ) {
+        addSubitemNode(trimmed);
+        continue;
+      }
+      if (
+        currentTopico &&
+        currentTopicoNumDepth !== null &&
+        depth > currentTopicoNumDepth
+      ) {
+        addSubtopicoNode(trimmed, depth);
+        continue;
+      }
+      addTopicoNode(trimmed, depth);
+      continue;
+    }
+
+    addTopicoNode(trimmed, null);
+  }
+
+  return areas
+    .map((a) => ({
+      ...a,
+      materias: a.materias.filter((m) => m.topicos.length > 0),
+    }))
+    .filter((a) => a.materias.length > 0);
+}
+
+/**
+ * Converts messy raw PDF / DOU / inline edital text into a clean, line-by-line
+ * standardized format (`[ÁREA]`, `[MATÉRIA]`, Tópicos, `  Subtópicos`, `    Subitens`)
+ * preserving the exact wording and numbering of the official edital.
+ */
+export function convertTextToEditalFormat(
+  rawText: string,
+  userOptions?: EditalParseOptions
+): string {
+  if (!rawText || !rawText.trim()) return "";
+
+  const parsed = parseEditalLocal(rawText, {
+    ...userOptions,
+    exactEditalMode: userOptions?.exactEditalMode ?? true,
+  });
+
+  if (parsed.length === 0) return rawText.trim();
+
+  const out: string[] = [];
+
+  parsed.forEach((area, areaIdx) => {
+    if (areaIdx > 0) out.push("");
+    out.push(`[ÁREA] ${area.area}`);
+
+    area.materias.forEach((materia) => {
+      out.push("");
+      out.push(`[MATÉRIA] ${materia.nome}`);
+
+      materia.topicos.forEach((topico) => {
+        out.push(topico.titulo);
+        (topico.subtopicos || []).forEach((sub) => {
+          out.push(`  ${sub.titulo}`);
+          (sub.subitens || []).forEach((subitem) => {
+            out.push(`    ${subitem.titulo}`);
+          });
+        });
+      });
+    });
+  });
+
+  return out.join("\n");
 }
 
 // ============================================================================
@@ -1785,6 +2124,7 @@ export function parseEditalLocal(
   userOptions?: EditalParseOptions
 ): AreaConhecimento[] {
   const options: Required<EditalParseOptions> = {
+    exactEditalMode: userOptions?.exactEditalMode ?? false,
     splitBySemicolon: userOptions?.splitBySemicolon ?? true,
     splitSentencesWhenUnnumbered: userOptions?.splitSentencesWhenUnnumbered ?? true,
     defaultAreaName: userOptions?.defaultAreaName ?? "CONHECIMENTOS GERAIS",
@@ -1793,6 +2133,15 @@ export function parseEditalLocal(
 
   if (!rawText || !rawText.trim()) {
     return [];
+  }
+
+  // If the text has already been converted / formatted with explicit [ÁREA] / [MATÉRIA] tags,
+  // parse it literally line-by-line so user edits are respected 100% verbatim!
+  if (isPreformattedEditalText(rawText)) {
+    const formattedResult = parsePreformattedEdital(rawText, options);
+    if (formattedResult.length > 0) {
+      return formattedResult;
+    }
   }
 
   const lines = preprocessLines(rawText);
@@ -1816,8 +2165,6 @@ export function parseEditalLocal(
   const ensureMateria = () => {
     const area = ensureArea();
     if (!currentMateria) {
-      // If the Area was explicitly named (e.g. "CONHECIMENTOS ESPECÍFICOS") and has direct topics without a subject line,
-      // name the Materia after the Area rather than generic "Conteúdo Programático"
       const fallbackName = area.explicitArea ? area.area : options.defaultMateriaName;
       currentMateria = { nome: fallbackName, lines: [] };
       area.materias.push(currentMateria);
@@ -1927,6 +2274,7 @@ export function getEditalParseStats(areas: AreaConhecimento[]): EditalParseStats
   let materias = 0;
   let topicos = 0;
   let subtopicos = 0;
+  let subitens = 0;
 
   for (const area of areas) {
     materias += area.materias.length;
@@ -1934,6 +2282,9 @@ export function getEditalParseStats(areas: AreaConhecimento[]): EditalParseStats
       topicos += mat.topicos.length;
       for (const top of mat.topicos) {
         subtopicos += top.subtopicos.length;
+        for (const sub of top.subtopicos) {
+          subitens += sub.subitens?.length || 0;
+        }
       }
     }
   }
@@ -1943,6 +2294,7 @@ export function getEditalParseStats(areas: AreaConhecimento[]): EditalParseStats
     materias,
     topicos,
     subtopicos,
-    totalItens: topicos + subtopicos,
+    subitens,
+    totalItens: topicos + subtopicos + subitens,
   };
 }

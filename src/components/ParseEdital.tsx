@@ -1,5 +1,10 @@
-import { useState, useMemo } from "react";
-import { parseEditalLocal, getEditalParseStats } from "../services/editalParser";
+import { useState, useMemo, useRef } from "react";
+import {
+  parseEditalLocal,
+  getEditalParseStats,
+  convertTextToEditalFormat,
+  isPreformattedEditalText,
+} from "../services/editalParser";
 import { useEdital } from "../store";
 import {
   PlusCircle,
@@ -14,26 +19,44 @@ import {
   Eye,
   EyeOff,
   Trash2,
+  Wand2,
+  RotateCcw,
+  Copy,
+  Check,
+  FileCheck2,
 } from "lucide-react";
 import { v4 as uuidv4 } from "uuid";
 
 export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => void }) {
   const [text, setText] = useState("");
+  const [rawBackupText, setRawBackupText] = useState<string | null>(null);
   const [title, setTitle] = useState("");
+  const [exactEditalMode, setExactEditalMode] = useState(true);
   const [splitBySemicolon, setSplitBySemicolon] = useState(true);
   const [splitSentencesWhenUnnumbered, setSplitSentencesWhenUnnumbered] = useState(true);
   const [showPreview, setShowPreview] = useState(true);
   const [expandedMaterias, setExpandedMaterias] = useState<Record<string, boolean>>({});
+  const [convertedNotice, setConvertedNotice] = useState(false);
+  const [copiedNotice, setCopiedNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const { addEdital } = useEdital();
+
+  const isFormatted = useMemo(() => isPreformattedEditalText(text), [text]);
+
+  const parseOptions = useMemo(
+    () => ({
+      exactEditalMode,
+      splitBySemicolon,
+      splitSentencesWhenUnnumbered,
+    }),
+    [exactEditalMode, splitBySemicolon, splitSentencesWhenUnnumbered]
+  );
 
   const previewAreas = useMemo(() => {
     if (!text.trim()) return [];
-    return parseEditalLocal(text, {
-      splitBySemicolon,
-      splitSentencesWhenUnnumbered,
-    });
-  }, [text, splitBySemicolon, splitSentencesWhenUnnumbered]);
+    return parseEditalLocal(text, parseOptions);
+  }, [text, parseOptions]);
 
   const stats = useMemo(() => getEditalParseStats(previewAreas), [previewAreas]);
 
@@ -44,6 +67,99 @@ export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => v
     }));
   };
 
+  const handleConvertText = () => {
+    if (!text.trim()) {
+      setError("Cole o texto bruto do edital antes de converter.");
+      return;
+    }
+    setError(null);
+    const sourceText = rawBackupText && isFormatted ? rawBackupText : text;
+    if (!rawBackupText) {
+      setRawBackupText(text);
+    }
+    const converted = convertTextToEditalFormat(sourceText, parseOptions);
+    setText(converted);
+    setConvertedNotice(true);
+    setTimeout(() => setConvertedNotice(false), 4000);
+  };
+
+  const handleRestoreOriginal = () => {
+    if (rawBackupText !== null) {
+      setText(rawBackupText);
+      setRawBackupText(null);
+      setConvertedNotice(false);
+    }
+  };
+
+  const handleCopyText = async () => {
+    if (!text.trim()) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedNotice(true);
+      setTimeout(() => setCopiedNotice(false), 2000);
+    } catch {
+      // Ignore clipboard errors in restricted contexts
+    }
+  };
+
+  /**
+   * Formats the current cursor line (or all selected lines) inside the textarea
+   * so the user can mark any line as [ÁREA], [MATÉRIA], Tópico, Subtópico, or Subitem with 1 tap.
+   */
+  const applyLineFormat = (
+    targetKind: "area" | "materia" | "topico" | "subtopico" | "subitem"
+  ) => {
+    const el = textareaRef.current;
+    if (!el || !text) return;
+
+    const selStart = el.selectionStart ?? 0;
+    const selEnd = el.selectionEnd ?? selStart;
+
+    const lineStart = text.lastIndexOf("\n", Math.max(0, selStart - 1)) + 1;
+    const nextNewline = text.indexOf("\n", selEnd);
+    const lineEnd = nextNewline === -1 ? text.length : nextNewline;
+
+    // If the document wasn't converted yet and user tags a line as [ÁREA] or [MATÉRIA],
+    // convert first only if needed? No: keep their exact text and save backup if not saved yet!
+    if (!rawBackupText) {
+      setRawBackupText(text);
+    }
+
+    const selectedBlock = text.slice(lineStart, lineEnd);
+    const formattedLines = selectedBlock.split("\n").map((line) => {
+      if (!line.trim()) return line;
+      const stripped = line
+        .trim()
+        .replace(
+          /^(?:\[(?:[ÁA]REA|MAT[ÉE]RIA|DISCIPLINA|T[ÓO]PICO|SUBT[ÓO]PICO|SUBITEM)\]|#{1,4})\s+/i,
+          ""
+        )
+        .trim();
+
+      switch (targetKind) {
+        case "area":
+          return `[ÁREA] ${stripped}`;
+        case "materia":
+          return `[MATÉRIA] ${stripped}`;
+        case "topico":
+          return stripped;
+        case "subtopico":
+          return `  ${stripped}`;
+        case "subitem":
+          return `    ${stripped}`;
+      }
+    });
+
+    const replacement = formattedLines.join("\n");
+    const updated = text.slice(0, lineStart) + replacement + text.slice(lineEnd);
+    setText(updated);
+
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(lineStart, lineStart + replacement.length);
+    });
+  };
+
   const handleParse = () => {
     if (!title.trim() || !text.trim()) {
       setError("Por favor, preencha o título e o texto do edital.");
@@ -51,13 +167,12 @@ export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => v
     }
 
     setError(null);
-    const areas = parseEditalLocal(text, {
-      splitBySemicolon,
-      splitSentencesWhenUnnumbered,
-    });
+    const areas = parseEditalLocal(text, parseOptions);
 
     if (areas.length === 0) {
-      setError("Não foi possível identificar tópicos válidos no texto informado. Verifique o conteúdo colado.");
+      setError(
+        "Não foi possível identificar tópicos válidos no texto informado. Verifique o conteúdo colado."
+      );
       return;
     }
 
@@ -79,11 +194,11 @@ export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => v
               Verticalização de Edital
             </h2>
             <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-              Versão 1.2
+              Versão 1.3
             </span>
           </div>
           <p className="text-[9px] sm:text-[10px] text-blue-800 font-bold uppercase tracking-[0.12em] sm:tracking-[0.2em] mt-1 leading-snug">
-            Algoritmo Local · Instantâneo e Sem Chave de API
+            Conversor Fiel ao Edital · Instantâneo e Sem Chave de API
           </p>
         </div>
       </header>
@@ -98,7 +213,7 @@ export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => v
           )}
 
           <div className="bg-white border border-slate-200 rounded-2xl sm:rounded-[2.5rem] shadow-lg sm:shadow-2xl overflow-hidden">
-            <div className="p-4 sm:p-10 space-y-5 sm:space-y-8">
+            <div className="p-4 sm:p-10 space-y-5 sm:space-y-7">
               <div>
                 <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-[0.16em] sm:tracking-[0.2em] mb-2.5 sm:mb-4 ml-0.5 sm:ml-1">
                   Título do Plano de Estudo
@@ -115,10 +230,109 @@ export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => v
                 />
               </div>
 
+              {/* Ferramenta Conversora & Modo Fiel ao Edital */}
+              <div className="rounded-xl sm:rounded-2xl border border-blue-900/15 bg-gradient-to-br from-blue-50/80 via-indigo-50/40 to-slate-50 p-3.5 sm:p-5 space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start sm:items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-blue-900 text-white flex items-center justify-center shrink-0 shadow-sm">
+                      <FileCheck2 className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 leading-tight">
+                        Conversor para Padrão Exato do Edital
+                      </h3>
+                      <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
+                        Limpa quebras de PDF e organiza o texto exatamente item por item conforme o edital oficial.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Mode Selector */}
+                  <div className="flex items-center p-1 bg-white border border-slate-200 rounded-xl shrink-0 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => setExactEditalMode(true)}
+                      className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all ${
+                        exactEditalMode
+                          ? "bg-blue-900 text-white shadow-sm"
+                          : "text-slate-500 hover:text-slate-900"
+                      }`}
+                      title="Preserva 100% do texto e numeração originais de cada item do edital"
+                    >
+                      Fiel ao Edital
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExactEditalMode(false)}
+                      className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all ${
+                        !exactEditalMode
+                          ? "bg-blue-900 text-white shadow-sm"
+                          : "text-slate-500 hover:text-slate-900"
+                      }`}
+                      title="Subdivide listas internas após dois-pontos (: , ;) em subtópicos extras"
+                    >
+                      Subdividir
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleConvertText}
+                    disabled={!text.trim()}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-900 hover:bg-blue-800 active:scale-[0.99] text-white text-[11px] font-bold uppercase tracking-wider shadow-sm transition-all disabled:opacity-40"
+                  >
+                    <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Converter Texto p/ Padrão do Edital</span>
+                  </button>
+
+                  {rawBackupText !== null && (
+                    <button
+                      type="button"
+                      onClick={handleRestoreOriginal}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-bold uppercase tracking-wider transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                      <span>Texto Original</span>
+                    </button>
+                  )}
+
+                  {text.trim() && (
+                    <button
+                      type="button"
+                      onClick={handleCopyText}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-bold uppercase tracking-wider transition-colors"
+                    >
+                      {copiedNotice ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span className="text-emerald-700">Copiado</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5 shrink-0" />
+                          <span>Copiar</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                {convertedNotice && (
+                  <div className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>
+                      Texto convertido para o formato exato do edital! Se quiser ajustar alguma linha, use os botões rápidos abaixo.
+                    </span>
+                  </div>
+                )}
+              </div>
+
               <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 sm:mb-4 ml-0.5 sm:ml-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 ml-0.5 sm:ml-1">
                   <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-[0.16em] sm:tracking-[0.2em]">
-                    Conteúdo Programático Bruto
+                    Conteúdo Programático {isFormatted ? "(Formato Estruturado)" : "Bruto"}
                   </label>
                   <div className="flex items-center gap-2">
                     {text.trim() && (
@@ -126,6 +340,8 @@ export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => v
                         type="button"
                         onClick={() => {
                           setText("");
+                          setRawBackupText(null);
+                          setConvertedNotice(false);
                           setError(null);
                         }}
                         className="text-[10px] font-bold text-slate-500 hover:text-rose-600 uppercase tracking-wider px-2 py-1 rounded-lg hover:bg-rose-50 transition-colors flex items-center gap-1"
@@ -140,10 +356,61 @@ export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => v
                     </span>
                   </div>
                 </div>
+
+                {/* Quick Line Formatting Toolbar */}
+                {text.trim() && (
+                  <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-1 hide-scrollbar">
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mr-1 shrink-0">
+                      Formatar linha:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => applyLineFormat("area")}
+                      className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-blue-50 text-blue-900 border border-blue-200 hover:bg-blue-100 transition-colors shrink-0"
+                      title="Marcar linha selecionada como Área de Conhecimento"
+                    >
+                      [ÁREA]
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyLineFormat("materia")}
+                      className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-indigo-50 text-indigo-900 border border-indigo-200 hover:bg-indigo-100 transition-colors shrink-0"
+                      title="Marcar linha selecionada como Matéria / Disciplina"
+                    >
+                      [MATÉRIA]
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyLineFormat("topico")}
+                      className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-100 text-slate-800 border border-slate-200 hover:bg-slate-200 transition-colors shrink-0"
+                      title="Definir linha selecionada como Tópico principal"
+                    >
+                      Tópico
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyLineFormat("subtopico")}
+                      className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 transition-colors shrink-0"
+                      title="Recuar linha selecionada como Subtópico (2 espaços)"
+                    >
+                      ↳ Subtópico
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyLineFormat("subitem")}
+                      className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 transition-colors shrink-0"
+                      title="Recuar linha selecionada como Subitem de 3º nível (4 espaços)"
+                    >
+                      ↳↳ Subitem
+                    </button>
+                  </div>
+                )}
+
                 <textarea
-                  className="w-full h-[220px] sm:h-[360px] px-3.5 py-3.5 sm:px-6 sm:py-5 bg-white shadow-sm border border-slate-300 rounded-xl sm:rounded-2xl focus:bg-slate-50 sm:focus:bg-slate-100 focus:outline-none focus:ring-4 focus:ring-blue-900/10 focus:border-blue-900/40 transition-all resize-y font-mono text-base sm:text-[13px] leading-relaxed text-slate-800 placeholder:text-slate-400 custom-scrollbar"
+                  ref={textareaRef}
+                  className="w-full h-[240px] sm:h-[360px] px-3.5 py-3.5 sm:px-6 sm:py-5 bg-white shadow-sm border border-slate-300 rounded-xl sm:rounded-2xl focus:bg-slate-50 sm:focus:bg-slate-100 focus:outline-none focus:ring-4 focus:ring-blue-900/10 focus:border-blue-900/40 transition-all resize-y font-mono text-base sm:text-[13px] leading-relaxed text-slate-800 placeholder:text-slate-400 custom-scrollbar"
                   placeholder={
-                    "Cole o conteúdo programático diretamente do PDF do edital (Cebraspe, FGV, FCC, Vunesp, etc.)...\n\nExemplo:\nCONHECIMENTOS BÁSICOS\nLÍNGUA PORTUGUESA: 1 Compreensão e interpretação de textos. 2 Ortografia oficial. 2.1 Acentuação gráfica."
+                    "Cole o conteúdo programático copiado do PDF do edital e clique em 'Converter Texto p/ Padrão do Edital' para deixá-lo organizado exatamente item por item...\n\nExemplo:\n[ÁREA] CONHECIMENTOS BÁSICOS\n[MATÉRIA] LÍNGUA PORTUGUESA\n1 Compreensão e interpretação de textos de gêneros variados.\n2 Ortografia oficial.\n  2.1 Acentuação gráfica."
                   }
                   value={text}
                   onChange={(e) => {
@@ -162,7 +429,7 @@ export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => v
                         onChange={(e) => setSplitBySemicolon(e.target.checked)}
                         className="w-4 h-4 rounded border-slate-300 text-blue-900 focus:ring-blue-900/20 shrink-0"
                       />
-                      <span>Separar itens por ponto e vírgula (;)</span>
+                      <span>Separar tópicos não numerados por (;)</span>
                     </label>
                     <label className="inline-flex items-center gap-2.5 cursor-pointer select-none text-xs font-medium text-slate-600 hover:text-slate-900 py-0.5">
                       <input
@@ -171,7 +438,7 @@ export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => v
                         onChange={(e) => setSplitSentencesWhenUnnumbered(e.target.checked)}
                         className="w-4 h-4 rounded border-slate-300 text-blue-900 focus:ring-blue-900/20 shrink-0"
                       />
-                      <span>Quebrar frases sem numeração (.)</span>
+                      <span>Quebrar parágrafos sem numeração por frases (.)</span>
                     </label>
                   </div>
 
@@ -202,7 +469,7 @@ export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => v
                     <div className="flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                       <span className="text-[10px] sm:text-[11px] font-bold text-slate-800 uppercase tracking-wider">
-                        Pré-visualização da Estrutura
+                        Pré-visualização ({exactEditalMode ? "Fiel ao Edital" : "Subdividido"})
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[10px] font-bold uppercase tracking-wider">
@@ -217,11 +484,12 @@ export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => v
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-indigo-50 text-indigo-800">
                         <ListTree className="w-3 h-3 shrink-0" /> {stats.topicos} tóp. ·{" "}
                         {stats.subtopicos} sub.
+                        {stats.subitens > 0 ? ` · ${stats.subitens} itens` : ""}
                       </span>
                     </div>
                   </div>
 
-                  <div className="max-h-[280px] sm:max-h-[340px] overflow-y-auto p-3 sm:p-5 space-y-3 sm:space-y-4 custom-scrollbar">
+                  <div className="max-h-[300px] sm:max-h-[360px] overflow-y-auto p-3 sm:p-5 space-y-3 sm:space-y-4 custom-scrollbar">
                     {previewAreas.map((area, aIdx) => (
                       <div key={area.id} className="space-y-2">
                         <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] sm:tracking-[0.18em] text-blue-900 bg-blue-900/5 border border-blue-900/10 px-2.5 py-1 rounded-lg inline-block max-w-full break-words">
@@ -277,7 +545,19 @@ export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => v
                                                 key={sub.id}
                                                 className="text-[11px] text-slate-600 leading-snug break-words"
                                               >
-                                                {sub.titulo}
+                                                <div>{sub.titulo}</div>
+                                                {(sub.subitens || []).length > 0 && (
+                                                  <ul className="mt-1 ml-2.5 pl-2.5 border-l border-slate-200 space-y-0.5">
+                                                    {(sub.subitens || []).map((subitem) => (
+                                                      <li
+                                                        key={subitem.id}
+                                                        className="text-[10px] text-slate-500 leading-snug break-words"
+                                                      >
+                                                        {subitem.titulo}
+                                                      </li>
+                                                    ))}
+                                                  </ul>
+                                                )}
                                               </li>
                                             ))}
                                           </ul>
@@ -301,7 +581,7 @@ export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => v
               <div className="flex items-center gap-3 sm:gap-4 text-slate-500">
                 <Zap className="w-4 h-4 sm:w-5 sm:h-5 text-blue-800 shrink-0" />
                 <p className="text-[10px] font-bold uppercase tracking-wider sm:tracking-widest leading-snug">
-                  Verticalização algorítmica instantânea, sem depender de chave de API externa.
+                  Verticalização fiel ao texto oficial do edital, sem depender de chave de API.
                 </p>
               </div>
               <button
