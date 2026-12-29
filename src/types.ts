@@ -123,10 +123,72 @@ export interface RevisaoAgendada {
   diasAtraso: number;
 }
 
+export type DiscursivaBanca = 'cebraspe' | 'fgv_fcc' | 'personalizado';
+
+export interface DiscursivaQuesito {
+  id: string;
+  descricao: string;
+  valor_maximo: number;
+}
+
+export interface AvaliacaoTopicoItem {
+  topico: string;
+  valor_maximo: number;
+  nota_obtida: number;
+  status: 'Atendido' | 'Parcialmente Atendido' | 'Não Atendido' | string;
+  justificativa: string;
+  trecho_candidato: string;
+}
+
+export interface ErroMicroestruturaItem {
+  linha: number;
+  trecho_errado: string;
+  correcao_sugerida: string;
+  tipo: string;
+  explicacao: string;
+}
+
+export interface DiscursivaEvaluation {
+  nota_macro: number;
+  avaliacao_por_topico: AvaliacaoTopicoItem[];
+  erros_microestrutura: ErroMicroestruturaItem[];
+  desconto_micro: number;
+  nota_final: number;
+  percentual_aproveitamento: number;
+  pontos_fortes: string[];
+  lacunas_gabarito: string[];
+  sugestao_reescrita: string;
+  provider_used?: string;
+  provider_label?: string;
+  total_linhas?: number;
+  nota_maxima?: number;
+}
+
+export interface DiscursivaTentativa {
+  id: string;
+  data: string; // ISO 8601
+  modoEntrada: 'manuscrito' | 'digitado';
+  transcricaoLiteral?: string;
+  transcricaoAprovada: string;
+  totalLinhas: number;
+  ocrProviderUsed?: string;
+  avaliacao: DiscursivaEvaluation;
+  flashcardsEnviados?: string[]; // keys of errors/lacunas already sent to Flashcards de Erros
+}
+
+export interface DiscursivaVinculoEdital {
+  editalId: string;
+  areaId: string;
+  materiaId: string;
+  topicoId: string;
+  subtopicoId?: string;
+}
+
 export interface Discursiva {
   id: string;
   userId?: string;
   topico: string;
+  disciplina?: string;
   concluido: boolean;
   pontuacaoMaxima: number;
   pontuacaoObtida: number;
@@ -135,4 +197,13 @@ export interface Discursiva {
   minhaResposta: string;
   dataCriacao: string;
   dataConclusao?: string;
+  banca?: DiscursivaBanca;
+  minLinhas?: number;
+  maxLinhas?: number;
+  criteriosExtras?: string;
+  quesitos?: DiscursivaQuesito[];
+  espelhoResposta?: string;
+  espelhoNomeArquivo?: string;
+  vinculoEdital?: DiscursivaVinculoEdital;
+  tentativas?: DiscursivaTentativa[];
 }

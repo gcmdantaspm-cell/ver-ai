@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
-import { Edital, Materia, RevisaoAgendada, StudyCycle, StudyCycleItem, Discursiva } from "./types";
+import { Edital, Materia, RevisaoAgendada, StudyCycle, StudyCycleItem, Discursiva, DiscursivaVinculoEdital, Cartao } from "./types";
 import { addDays, isPast, isToday, differenceInDays } from "date-fns";
 import { v4 as uuidv4 } from "uuid";
 import { collection, doc, onSnapshot, query, setDoc, where, deleteDoc, getDocFromServer, getDocs } from "firebase/firestore";
@@ -54,6 +54,14 @@ interface EditalContextType {
   updateDiscursiva: (d: Discursiva) => void;
   deleteDiscursiva: (id: string) => void;
   toggleDiscursiva: (id: string) => void;
+  sendDiscursivaErrorToFlashcards: (params: {
+    pergunta: string;
+    resposta: string;
+    origem: string;
+    disciplina?: string;
+    tema?: string;
+    destination?: DiscursivaVinculoEdital;
+  }) => DiscursivaVinculoEdital;
 }
 
 const EditalContext = createContext<EditalContextType | undefined>(undefined);
@@ -168,36 +176,166 @@ export function EditalProvider({ children }: { children: ReactNode }) {
       handleFirestoreError(err, OperationType.GET, "ciclos");
     });
 
-  
+    const localDiscKey = `ver_ai_discursivas_${user.uid}`;
+    let settingsDiscMap = new Map<string, Discursiva>();
+    let rootDiscMap = new Map<string, Discursiva>();
+    let deletedIds = new Set<string>();
 
+    try {
+      const cached = localStorage.getItem(localDiscKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) {
+          setDiscursivas(parsed);
+        }
+      }
+    } catch {
+      // ignore storage parse error
+    }
 
-  return () => {
+    const syncMergedDiscursivas = () => {
+      const merged = new Map<string, Discursiva>();
+      rootDiscMap.forEach((val, key) => {
+        if (!deletedIds.has(key)) merged.set(key, val);
+      });
+      settingsDiscMap.forEach((val, key) => {
+        if (!deletedIds.has(key)) merged.set(key, val);
+      });
+      const list = Array.from(merged.values()).sort(
+        (a, b) =>
+          new Date(b.dataCriacao || 0).getTime() -
+          new Date(a.dataCriacao || 0).getTime()
+      );
+      setDiscursivas(list);
+      try {
+        localStorage.setItem(localDiscKey, JSON.stringify(list));
+      } catch {
+        // ignore quota errors
+      }
+    };
+
+    // Canal primário garantido pelas regras atuais do Firestore (/users/{uid}/settings/disc_{id})
+    const settingsCol = collection(db, "users", user.uid, "settings");
+    const unsubscribeSettingsDiscursivas = onSnapshot(
+      settingsCol,
+      (snapshot) => {
+        const nextMap = new Map<string, Discursiva>();
+        const nextDeleted = new Set<string>();
+        snapshot.docs.forEach((dSnap) => {
+          if (!dSnap.id.startsWith("disc_")) return;
+          const raw = dSnap.data() as any;
+          const realId = raw?.id || dSnap.id.replace(/^disc_/, "");
+          if (raw?.deleted) {
+            nextDeleted.add(realId);
+            return;
+          }
+          if (raw && raw.topico) {
+            nextMap.set(realId, { ...raw, id: realId } as Discursiva);
+          }
+        });
+        settingsDiscMap = nextMap;
+        deletedIds = nextDeleted;
+        syncMergedDiscursivas();
+      },
+      (err) => {
+        console.warn("Aviso ao sincronizar settings/disc_*:", err?.message || err);
+      }
+    );
+
+    // Canal secundário compatível (/discursivas) — silencioso caso regras remotas ainda não estejam publicadas
+    const qRootDisc = query(
+      collection(db, "discursivas"),
+      where("userId", "==", user.uid)
+    );
+    const unsubscribeRootDiscursivas = onSnapshot(
+      qRootDisc,
+      (snapshot) => {
+        const nextRoot = new Map<string, Discursiva>();
+        snapshot.docs.forEach((dSnap) => {
+          const raw = dSnap.data() as any;
+          if (raw && raw.topico) {
+            nextRoot.set(dSnap.id, { ...raw, id: dSnap.id } as Discursiva);
+          }
+        });
+        rootDiscMap = nextRoot;
+        syncMergedDiscursivas();
+      },
+      () => {
+        // fallback silencioso para settings/disc_*
+      }
+    );
+
+    return () => {
       unsubscribeEditais();
       unsubscribeCiclos();
       unsubscribeManagedEditais();
       unsubscribeManagedCiclos();
+      unsubscribeSettingsDiscursivas();
+      unsubscribeRootDiscursivas();
     };
   }, [user]);
 
+  const persistDiscursivaListLocal = (uid: string, list: Discursiva[]) => {
+    try {
+      localStorage.setItem(`ver_ai_discursivas_${uid}`, JSON.stringify(list));
+    } catch {
+      // ignore
+    }
+  };
+
+  const sanitizeDiscursivaForCloud = (d: Discursiva, uid: string) => {
+    const clean: any = JSON.parse(JSON.stringify({ ...d, userId: uid }));
+    delete clean.pinnedEditalId;
+    delete clean.deleted;
+    return clean;
+  };
+
   const addDiscursiva = (d: Discursiva) => {
     if (!user) return;
-    setDoc(doc(db, "discursivas", d.id), JSON.parse(JSON.stringify({ ...d, userId: user.uid }))).catch(err => {
-      handleFirestoreError(err, OperationType.CREATE, "discursivas");
+    const payload = sanitizeDiscursivaForCloud(d, user.uid);
+    setDiscursivas((prev) => {
+      const next = [payload, ...prev.filter((item) => item.id !== d.id)];
+      persistDiscursivaListLocal(user.uid, next);
+      return next;
     });
+    setDoc(doc(db, "users", user.uid, "settings", `disc_${d.id}`), payload).catch(
+      (err) => console.warn("Erro ao salvar discursiva na nuvem:", err?.message || err)
+    );
+    setDoc(doc(db, "discursivas", d.id), payload).catch(() => {});
   };
 
   const updateDiscursiva = (d: Discursiva) => {
     if (!user) return;
-    setDoc(doc(db, "discursivas", d.id), JSON.parse(JSON.stringify({ ...d, userId: user.uid }))).catch(err => {
-      handleFirestoreError(err, OperationType.UPDATE, `discursivas/${d.id}`);
+    const payload = sanitizeDiscursivaForCloud(d, user.uid);
+    setDiscursivas((prev) => {
+      const exists = prev.some((item) => item.id === d.id);
+      const next = exists
+        ? prev.map((item) => (item.id === d.id ? payload : item))
+        : [payload, ...prev];
+      persistDiscursivaListLocal(user.uid, next);
+      return next;
     });
+    setDoc(doc(db, "users", user.uid, "settings", `disc_${d.id}`), payload).catch(
+      (err) => console.warn("Erro ao atualizar discursiva na nuvem:", err?.message || err)
+    );
+    setDoc(doc(db, "discursivas", d.id), payload).catch(() => {});
   };
 
   const deleteDiscursiva = (id: string) => {
     if (!user) return;
-    deleteDoc(doc(db, "discursivas", id)).catch(err => {
-      handleFirestoreError(err, OperationType.DELETE, `discursivas/${id}`);
+    setDiscursivas((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      persistDiscursivaListLocal(user.uid, next);
+      return next;
     });
+    setDoc(doc(db, "users", user.uid, "settings", `disc_${id}`), {
+      id,
+      deleted: true,
+      deletedAt: new Date().toISOString(),
+    }).catch((err) =>
+      console.warn("Erro ao remover discursiva na nuvem:", err?.message || err)
+    );
+    deleteDoc(doc(db, "discursivas", id)).catch(() => {});
   };
 
   const toggleDiscursiva = (id: string) => {
@@ -995,7 +1133,7 @@ export function EditalProvider({ children }: { children: ReactNode }) {
             visto: false,
             data_estudo: null,
             revisoes_agendadas: [],
-            cartoes: cards as any
+            cartoes_erros: cards as any
           });
         }
       });
@@ -1013,7 +1151,7 @@ export function EditalProvider({ children }: { children: ReactNode }) {
               visto: false,
               data_estudo: null,
               revisoes_agendadas: [],
-              cartoes: defaultCards as any
+              cartoes_erros: defaultCards as any
             });
           }
         } else if (subtopicoId) {
@@ -1273,6 +1411,164 @@ export function EditalProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const sendDiscursivaErrorToFlashcards = (params: {
+    pergunta: string;
+    resposta: string;
+    origem: string;
+    disciplina?: string;
+    tema?: string;
+    destination?: DiscursivaVinculoEdital;
+  }): DiscursivaVinculoEdital => {
+    const newCard: Cartao = {
+      id: uuidv4(),
+      pergunta: params.pergunta.trim(),
+      resposta: params.resposta.trim(),
+      origem: params.origem.trim() || "Discursiva",
+    };
+
+    // 1. Destino explícito selecionado pelo usuário
+    if (params.destination) {
+      const { editalId, areaId, materiaId, topicoId, subtopicoId } = params.destination;
+      const targetEdital = editais.find((e) => e.id === editalId);
+      if (targetEdital) {
+        handleUpdate(editalId, (edital) => {
+          const area = (edital.areas || []).find((a) => a.id === areaId);
+          const mat = (area?.materias || []).find((m) => m.id === materiaId);
+          const top = (mat?.topicos || []).find((t) => t.id === topicoId);
+          if (!top) return;
+          if (subtopicoId) {
+            const sub = (top.subtopicos || []).find((s) => s.id === subtopicoId);
+            if (sub) {
+              const existing = sub.cartoes_erros || [];
+              if (!existing.some((c) => c.pergunta.trim().toLowerCase() === newCard.pergunta.toLowerCase())) {
+                sub.cartoes_erros = [...existing, newCard];
+              }
+              return;
+            }
+          }
+          const existing = top.cartoes_erros || [];
+          if (!existing.some((c) => c.pergunta.trim().toLowerCase() === newCard.pergunta.toLowerCase())) {
+            top.cartoes_erros = [...existing, newCard];
+          }
+        });
+        return params.destination;
+      }
+    }
+
+    // 2. Fallback / Caderno automático "Caderno de Discursivas"
+    const materiaNome = (params.disciplina || "Redação e Provas Discursivas").trim();
+    const topicoTitulo = (params.tema || "Revisão de Erros e Lacunas").trim();
+    const cadernoExistente = editais.find(
+      (e) => e.titulo.trim().toLowerCase() === "caderno de discursivas"
+    );
+
+    if (cadernoExistente) {
+      let resolvedAreaId = cadernoExistente.areas[0]?.id || uuidv4();
+      let resolvedMatId = "";
+      let resolvedTopId = "";
+
+      const areaRef = cadernoExistente.areas[0];
+      const matExist = areaRef?.materias.find(
+        (m) => m.nome.trim().toLowerCase() === materiaNome.toLowerCase()
+      );
+      resolvedMatId = matExist?.id || uuidv4();
+      const topExist = matExist?.topicos.find(
+        (t) => t.titulo.trim().toLowerCase() === topicoTitulo.toLowerCase()
+      );
+      resolvedTopId = topExist?.id || uuidv4();
+
+      handleUpdate(cadernoExistente.id, (edital) => {
+        if (!edital.areas || edital.areas.length === 0) {
+          edital.areas = [{ id: resolvedAreaId, area: "PROVAS DISCURSIVAS", materias: [] }];
+        }
+        const area = edital.areas[0];
+        resolvedAreaId = area.id;
+
+        let mat = area.materias.find(
+          (m) => m.nome.trim().toLowerCase() === materiaNome.toLowerCase()
+        );
+        if (!mat) {
+          mat = { id: resolvedMatId, nome: materiaNome, topicos: [] };
+          area.materias.push(mat);
+        }
+        resolvedMatId = mat.id;
+
+        let top = mat.topicos.find(
+          (t) => t.titulo.trim().toLowerCase() === topicoTitulo.toLowerCase()
+        );
+        if (!top) {
+          top = {
+            id: resolvedTopId,
+            titulo: topicoTitulo,
+            visto: false,
+            data_estudo: null,
+            revisoes_agendadas: [],
+            subtopicos: [],
+            cartoes_erros: [],
+          };
+          mat.topicos.push(top);
+        }
+        resolvedTopId = top.id;
+
+        const existing = top.cartoes_erros || [];
+        if (!existing.some((c) => c.pergunta.trim().toLowerCase() === newCard.pergunta.toLowerCase())) {
+          top.cartoes_erros = [...existing, newCard];
+        }
+      });
+
+      return {
+        editalId: cadernoExistente.id,
+        areaId: resolvedAreaId,
+        materiaId: resolvedMatId,
+        topicoId: resolvedTopId,
+      };
+    }
+
+    // Cria o edital "Caderno de Discursivas" pela primeira vez
+    const newEditalId = uuidv4();
+    const newAreaId = uuidv4();
+    const newMatId = uuidv4();
+    const newTopId = uuidv4();
+
+    const novoCaderno: Edital = {
+      id: newEditalId,
+      userId: user?.uid,
+      titulo: "Caderno de Discursivas",
+      areas: [
+        {
+          id: newAreaId,
+          area: "PROVAS DISCURSIVAS",
+          materias: [
+            {
+              id: newMatId,
+              nome: materiaNome,
+              topicos: [
+                {
+                  id: newTopId,
+                  titulo: topicoTitulo,
+                  visto: false,
+                  data_estudo: null,
+                  revisoes_agendadas: [],
+                  subtopicos: [],
+                  cartoes_erros: [newCard],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    addEdital(novoCaderno);
+
+    return {
+      editalId: newEditalId,
+      areaId: newAreaId,
+      materiaId: newMatId,
+      topicoId: newTopId,
+    };
+  };
+
   return (
     <EditalContext.Provider value={{
       editais, managedEditais, addEdital, deleteEdital, toggleVisto, updateItemTitle,
@@ -1281,7 +1577,8 @@ export function EditalProvider({ children }: { children: ReactNode }) {
       updateCartoesErros, clearCartoesErros, removeDuplicateCartoesErros, editCartaoErro, updateCartaoSM2Erro,
       updateMetricas, revisions, completeRevision, undoRevision, pinnedEditalId, setPinnedEditalId, getPublicEdital, setEditalPublic,
       ciclos, managedCiclos, addCiclo, deleteCiclo, updateCiclo, toggleCicloItem, getPublicCiclos,
-      reorderMaterias, reorderTopicos, reorderSubtopicos, discursivas, addDiscursiva, updateDiscursiva, deleteDiscursiva, toggleDiscursiva
+      reorderMaterias, reorderTopicos, reorderSubtopicos, discursivas, addDiscursiva, updateDiscursiva, deleteDiscursiva, toggleDiscursiva,
+      sendDiscursivaErrorToFlashcards
     }}>
       {children}
     </EditalContext.Provider>

@@ -92,5 +92,12 @@ service cloud.firestore {
         allow read: if isSignedIn() && userId == request.auth.uid;
         allow write: if isSignedIn() && userId == request.auth.uid && isValidUserSettings(incoming());
     }
+
+    match /discursivas/{discursivaId} {
+        allow read, list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isSignedIn() && isValidId(discursivaId) && incoming().userId == request.auth.uid;
+        allow update: if isSignedIn() && (existing() == null || existing().userId == request.auth.uid) && incoming().userId == request.auth.uid;
+        allow delete: if isSignedIn() && (existing() == null || existing().userId == request.auth.uid);
+    }
   }
 }

@@ -194,7 +194,7 @@ export function ParseEdital({ onSuccess }: { onSuccess: (editalId?: string) => v
               Verticalização de Edital
             </h2>
             <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-              Versão 1.3
+              Versão 1.4
             </span>
           </div>
           <p className="text-[9px] sm:text-[10px] text-blue-800 font-bold uppercase tracking-[0.12em] sm:tracking-[0.2em] mt-1 leading-snug">

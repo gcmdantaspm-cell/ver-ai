@@ -1,14 +1,23 @@
+import dotenv from "dotenv";
+dotenv.config({ path: ".env.local" });
+dotenv.config();
+
 import express, { Request, Response } from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import crypto from "crypto";
+import {
+  transcribeDiscursiva,
+  evaluateDiscursiva,
+  runStudyHelperServer,
+} from "./api/_lib/discursivaService";
 
 const app = express();
 const PORT = 3000;
 
-// Enable JSON parsing middleware
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Enable JSON parsing middleware (15MB limit for compressed JPEG pages)
+app.use(express.json({ limit: "15mb" }));
+app.use(express.urlencoded({ extended: true, limit: "15mb" }));
 
 // Universal CORS Middleware for MCP protocol compatibility
 app.use((req, res, next) => {
@@ -743,6 +752,40 @@ mcpPaths.forEach((pathUri) => {
   app.post(pathUri, (req: Request, res: Response) => {
     handleMCPJsonRpcRequest(req.body, res);
   });
+});
+
+// Rotas Server-Side do Corretor de Discursiva Manuscrita & Assistente de Estudo (chaves apenas no servidor)
+app.post("/api/discursiva/transcribe", async (req: Request, res: Response) => {
+  try {
+    const result = await transcribeDiscursiva(req.body);
+    res.status(200).json(result);
+  } catch (err: any) {
+    res.status(500).json({
+      error: err?.message || "Falha ao transcrever a folha manuscrita.",
+    });
+  }
+});
+
+app.post("/api/discursiva/evaluate", async (req: Request, res: Response) => {
+  try {
+    const result = await evaluateDiscursiva(req.body);
+    res.status(200).json(result);
+  } catch (err: any) {
+    res.status(500).json({
+      error: err?.message || "Falha ao avaliar a discursiva pelos critérios da banca.",
+    });
+  }
+});
+
+app.post("/api/ai/study-helper", async (req: Request, res: Response) => {
+  try {
+    const result = await runStudyHelperServer(req.body);
+    res.status(200).json(result);
+  } catch (err: any) {
+    res.status(500).json({
+      error: err?.message || "Falha ao processar solicitação de estudo.",
+    });
+  }
 });
 
 // Extra Healthcheck Endpoint
