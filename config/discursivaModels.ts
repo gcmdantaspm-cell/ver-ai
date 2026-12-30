@@ -59,7 +59,7 @@ export const TRANSCRIBE_MODELS: ModelCascadeEntry[] = [
     model: "nvidia/nemotron-3.5-super-vl:free",
     fallbackSlugs: ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"],
     label: "NVIDIA Nemotron 3.5 Super VL",
-    timeoutMs: 12000,
+    timeoutMs: 10000,
   },
   {
     provider: "openrouter",
@@ -71,9 +71,9 @@ export const TRANSCRIBE_MODELS: ModelCascadeEntry[] = [
   {
     provider: "openrouter",
     model: "openrouter/free",
-    fallbackSlugs: ["particle-ai/particle-1:free", "openrouter/free"],
+    fallbackSlugs: ["particle-ai/particle-1:free"],
     label: "OpenRouter Free Router",
-    timeoutMs: 22000,
+    timeoutMs: 28000,
   },
   GPT_TRANSCRIBE_FALLBACK,
 ];
@@ -104,10 +104,9 @@ export const EVALUATE_MODELS: ModelCascadeEntry[] = [
       "nvidia/nemotron-3-ultra-550b-a55b:free",
       "particle-ai/particle-1:free",
       "nvidia/nemotron-3.5-lightning:free",
-      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
     ],
     label: "NVIDIA Nemotron 3 Ultra",
-    timeoutMs: 26000,
+    timeoutMs: 30000,
   },
   {
     provider: "openrouter",

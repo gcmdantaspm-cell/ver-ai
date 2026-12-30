@@ -255,15 +255,22 @@ async function callOpenRouter(params: {
   const candidateSlugs = [entry.model, ...(entry.fallbackSlugs || [])];
   let lastError: Error | null = null;
   const entryDeadline = Date.now() + timeoutMs;
+  const perSlugBudget =
+    candidateSlugs.length > 1
+      ? Math.max(11000, Math.floor(timeoutMs / 2))
+      : timeoutMs;
 
-  for (const slug of candidateSlugs) {
+  for (let i = 0; i < candidateSlugs.length; i++) {
+    const slug = candidateSlugs[i];
     const remaining = entryDeadline - Date.now();
     if (remaining < 1500) break;
+    const isLast = i === candidateSlugs.length - 1;
+    const slugTimeout = isLast ? remaining : Math.min(remaining, perSlugBudget);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), remaining);
+    const timer = setTimeout(() => controller.abort(), slugTimeout);
 
     try {
-      const sendReq = async (includeReasoningEffort: boolean) =>
+      const sendReq = async (includeReasoningEffort: boolean, maxTokens = 2200) =>
         fetch(OPENROUTER_CONFIG.endpoint, {
           method: "POST",
           headers: {
@@ -275,7 +282,7 @@ async function callOpenRouter(params: {
           body: JSON.stringify({
             model: slug,
             temperature: 0.1,
-            max_tokens: 3200,
+            max_tokens: maxTokens,
             ...(includeReasoningEffort ? { reasoning: { effort: "low" } } : {}),
             messages: [
               { role: "system", content: systemPrompt },
@@ -285,17 +292,40 @@ async function callOpenRouter(params: {
           signal: controller.signal,
         });
 
-      let res = await sendReq(true);
+      let res = await sendReq(true, 2200);
       if (res.status === 400) {
-        res = await sendReq(false);
+        res = await sendReq(false, 2200);
       }
 
       if (!res.ok) {
         const errText = await res.text().catch(() => "");
-        lastError = new Error(
-          `OpenRouter ${slug} HTTP ${res.status}: ${errText.slice(0, 200)}`
-        );
-        continue;
+        if (res.status === 402) {
+          const affordMatch = errText.match(/can only afford\s+(\d+)/i);
+          const afford = affordMatch ? Number(affordMatch[1]) : 0;
+          if (afford >= 350) {
+            const safeTokens = Math.min(950, afford - 50);
+            res = await sendReq(false, safeTokens);
+            if (res.ok) {
+              // prossegue normalmente com a resposta bem-sucedida
+            } else {
+              const retryErr = await res.text().catch(() => "");
+              lastError = new Error(
+                `OpenRouter ${slug} HTTP ${res.status}: ${retryErr.slice(0, 200)}`
+              );
+              continue;
+            }
+          } else {
+            lastError = new Error(
+              `OpenRouter ${slug} HTTP ${res.status}: ${errText.slice(0, 200)}`
+            );
+            continue;
+          }
+        } else {
+          lastError = new Error(
+            `OpenRouter ${slug} HTTP ${res.status}: ${errText.slice(0, 200)}`
+          );
+          continue;
+        }
       }
 
       const json = await res.json();
@@ -494,6 +524,59 @@ Linha 2: <texto exato da segunda linha>
       const msg = String(err?.message || err || "erro desconhecido").slice(0, 160);
       console.warn(`[Discursiva OCR Fallback] ${entry.provider}:${entry.model} falhou -> ${msg}`);
       failures.push(`${entry.provider}:${entry.model}`);
+    }
+  }
+
+  // Se todos falharam rapidamente (< 28s, típico de 429/503 momentâneo), faz 1 nova rodada nos gratuitos do OpenRouter
+  if (Date.now() - startedAt < 28000 && openRouterKey) {
+    await new Promise((r) => setTimeout(r, 2500));
+    const retrySlugs = [
+      "particle-ai/particle-1:free",
+      "google/gemma-4-26b-a4b-it:free",
+      "openrouter/free",
+    ];
+    for (const slug of retrySlugs) {
+      const remainingMs = CASCADE_DEADLINE_MS - (Date.now() - startedAt);
+      if (remainingMs < 5000) break;
+      try {
+        const orRes = await callOpenRouter({
+          entry: {
+            provider: "openrouter",
+            model: slug,
+            label: "OpenRouter Retry",
+            timeoutMs: Math.min(12000, remainingMs),
+          },
+          apiKey: openRouterKey,
+          systemPrompt,
+          userPrompt,
+          images: payload.images,
+        });
+        if (isEspelho) {
+          const cleanEspelho = stripReasoningBlocks(orRes.text).trim();
+          if (cleanEspelho) {
+            return {
+              transcription: cleanEspelho,
+              line_count: cleanEspelho.split(/\r?\n/).filter(Boolean).length,
+              illegible_count: 0,
+              provider_used: `openrouter:${orRes.actualModel}`,
+              provider_label: "OpenRouter Free Retry",
+            };
+          }
+        } else {
+          const normalized = normalizeLiteralTranscription(orRes.text);
+          if (normalized.lineCount > 0) {
+            return {
+              transcription: normalized.transcription,
+              line_count: normalized.lineCount,
+              illegible_count: normalized.illegibleCount,
+              provider_used: `openrouter:${orRes.actualModel}`,
+              provider_label: "OpenRouter Free Retry",
+            };
+          }
+        }
+      } catch {
+        // segue para próximo slug de retry
+      }
     }
   }
 
